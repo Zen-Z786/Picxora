@@ -40,6 +40,7 @@ import com.picxora.app.data.local.FirebaseConfig
 import com.picxora.app.data.model.LiveStreamDto
 import com.picxora.app.data.model.UserDto
 import com.picxora.app.i18n.LocalStrings
+import com.picxora.app.media.editor.StudioMode
 import com.picxora.app.ui.components.CreateMenuBottomSheet
 import com.picxora.app.ui.components.StoryComposerDialog
 import com.picxora.app.ui.components.UserAvatar
@@ -93,6 +94,7 @@ fun PicxoraMainShell(
 
     val feedState by feedViewModel.uiState.collectAsState()
     val exploreState by exploreViewModel.uiState.collectAsState()
+    val createPostState by createPostViewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var showCreateMenu by remember { mutableStateOf(false) }
     var pendingStoryUri by remember { mutableStateOf<Uri?>(null) }
@@ -117,8 +119,14 @@ fun PicxoraMainShell(
     if (showCreateMenu) {
         CreateMenuBottomSheet(
             onDismiss = { showCreateMenu = false },
-            onSelectPost = { navController.navigate(Routes.create(isReel = false)) },
-            onSelectReels = { navController.navigate(Routes.create(isReel = true)) },
+            onSelectPost = {
+                createPostViewModel.clearDraftSession(StudioMode.POST)
+                navController.navigate(Routes.create(isReel = false))
+            },
+            onSelectReels = {
+                createPostViewModel.clearDraftSession(StudioMode.REEL)
+                navController.navigate(Routes.create(isReel = true))
+            },
             onSelectStory = {
                 storyPicker.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
@@ -135,15 +143,17 @@ fun PicxoraMainShell(
         StoryComposerDialog(
             imageUri = uri,
             isUploading = feedState.isUploadingStory,
+            audioTracks = createPostState.audioTracks,
             onDismiss = { pendingStoryUri = null },
-            onShare = { cap, aud, music, mention, sticker ->
+            onShare = { editedUri, cap, aud, music, mention, sticker, videoEditCfg ->
                 feedViewModel.uploadRichStory(
-                    uri = uri,
+                    uri = editedUri,
                     caption = cap,
                     audience = aud,
                     musicTitle = music,
                     mention = mention,
-                    sticker = sticker
+                    sticker = sticker,
+                    videoEditConfig = videoEditCfg
                 ) {
                     pendingStoryUri = null
                 }
@@ -328,7 +338,7 @@ fun PicxoraMainShell(
                     onOpenStoryViewers = feedViewModel::loadStoryViewers,
                     onReplyStoryDm = { partnerId, msg -> chatViewModel.sendMessage(partnerId, msg) },
                     onAddToHighlight = feedViewModel::createHighlightFromStory,
-                    onUploadRichStory = { u, c, a, m, me, s, d ->
+                    onUploadRichStory = { u, c, a, m, me, s, veg, d ->
                         feedViewModel.uploadRichStory(
                             uri = u,
                             caption = c,
@@ -336,6 +346,7 @@ fun PicxoraMainShell(
                             musicTitle = m,
                             mention = me,
                             sticker = s,
+                            videoEditConfig = veg,
                             onDone = d
                         )
                     },
@@ -404,15 +415,18 @@ fun PicxoraMainShell(
                 val state by createPostViewModel.uiState.collectAsState()
                 CreatePostScreen(
                     uiState = state,
-                    onImageSelected = createPostViewModel::setImage,
+                    onImageSelected = { uri ->
+                        createPostViewModel.setImage(uri, if (isReel) StudioMode.REEL else StudioMode.POST)
+                    },
                     onCaptionChange = createPostViewModel::setCaption,
                     onLocationChange = createPostViewModel::setLocation,
                     onShareClick = {
-                        createPostViewModel.uploadPost(isReel = isReel) {
+                        val effectiveReel = isReel || state.studioMode == StudioMode.REEL || state.isVideoSelected
+                        createPostViewModel.uploadPost(isReel = effectiveReel) {
                             feedViewModel.loadFeed()
                             feedViewModel.loadReels()
                             exploreViewModel.search()
-                            if (isReel) {
+                            if (effectiveReel) {
                                 navigateBottomTab(Routes.REELS)
                             } else {
                                 navController.navigate(Routes.FEED) {
@@ -425,7 +439,14 @@ fun PicxoraMainShell(
                     isReelMode = isReel,
                     onImagesSelected = createPostViewModel::setImages,
                     onAudienceChange = createPostViewModel::setAudience,
-                    onMusicChange = createPostViewModel::setMusic
+                    onMusicChange = createPostViewModel::setMusic,
+                    onModeChange = createPostViewModel::setStudioMode,
+                    onEditSpecChange = createPostViewModel::updateEditSpec,
+                    onResetEdits = createPostViewModel::resetEdits,
+                    onTaggedUsersChange = createPostViewModel::setTaggedUsers,
+                    onToggleHideLikes = createPostViewModel::toggleHideLikeCount,
+                    onToggleHideShares = createPostViewModel::toggleHideShareCount,
+                    onToggleAllowRemix = createPostViewModel::toggleAllowRemix
                 )
             }
 
@@ -433,23 +454,35 @@ fun PicxoraMainShell(
                 val state by createPostViewModel.uiState.collectAsState()
                 CreatePostScreen(
                     uiState = state,
-                    onImageSelected = createPostViewModel::setImage,
+                    onImageSelected = { uri -> createPostViewModel.setImage(uri, StudioMode.POST) },
                     onCaptionChange = createPostViewModel::setCaption,
                     onLocationChange = createPostViewModel::setLocation,
                     onShareClick = {
-                        createPostViewModel.uploadPost(isReel = false) {
+                        val effectiveReel = state.studioMode == StudioMode.REEL || state.isVideoSelected
+                        createPostViewModel.uploadPost(isReel = effectiveReel) {
                             feedViewModel.loadFeed()
                             feedViewModel.loadReels()
                             exploreViewModel.search()
-                            navController.navigate(Routes.FEED) {
-                                popUpTo(Routes.FEED) { inclusive = true }
+                            if (effectiveReel) {
+                                navigateBottomTab(Routes.REELS)
+                            } else {
+                                navController.navigate(Routes.FEED) {
+                                    popUpTo(Routes.FEED) { inclusive = true }
+                                }
                             }
                         }
                     },
                     onBackClick = { navController.popBackStack() },
                     onImagesSelected = createPostViewModel::setImages,
                     onAudienceChange = createPostViewModel::setAudience,
-                    onMusicChange = createPostViewModel::setMusic
+                    onMusicChange = createPostViewModel::setMusic,
+                    onModeChange = createPostViewModel::setStudioMode,
+                    onEditSpecChange = createPostViewModel::updateEditSpec,
+                    onResetEdits = createPostViewModel::resetEdits,
+                    onTaggedUsersChange = createPostViewModel::setTaggedUsers,
+                    onToggleHideLikes = createPostViewModel::toggleHideLikeCount,
+                    onToggleHideShares = createPostViewModel::toggleHideShareCount,
+                    onToggleAllowRemix = createPostViewModel::toggleAllowRemix
                 )
             }
 

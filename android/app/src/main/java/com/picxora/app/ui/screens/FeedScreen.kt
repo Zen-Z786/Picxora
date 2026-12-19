@@ -41,6 +41,7 @@ import com.picxora.app.data.model.StoryStickerDto
 import com.picxora.app.data.model.UserDto
 import com.picxora.app.data.model.UserSummaryDto
 import com.picxora.app.i18n.LocalStrings
+import com.picxora.app.media.editor.VideoEditConfig
 import com.picxora.app.ui.components.CommentsBottomSheet
 import com.picxora.app.ui.components.NotificationsBottomSheet
 import com.picxora.app.ui.components.PicxoraGradientButton
@@ -93,7 +94,7 @@ fun FeedScreen(
     onOpenStoryViewers: (String) -> Unit = {},
     onReplyStoryDm: (String, String) -> Unit = { _, _ -> },
     onAddToHighlight: (String, StoryDto) -> Unit = { _, _ -> },
-    onUploadRichStory: (Uri, String, String, String, String, StoryStickerDto?, () -> Unit) -> Unit = { u, c, _, _, _, _, d ->
+    onUploadRichStory: (Uri, String, String, String, String, StoryStickerDto?, VideoEditConfig, () -> Unit) -> Unit = { u, c, _, _, _, _, _, d ->
         onUploadStory(u, c, d)
     },
     onWatchLiveStream: (LiveStreamDto) -> Unit = {},
@@ -140,8 +141,8 @@ fun FeedScreen(
             imageUri = uri,
             isUploading = uiState.isUploadingStory,
             onDismiss = { pendingStoryUri = null },
-            onShare = { cap, aud, music, mention, sticker ->
-                onUploadRichStory(uri, cap, aud, music, mention, sticker) {
+            onShare = { editedUri, cap, aud, music, mention, sticker, videoEditCfg ->
+                onUploadRichStory(editedUri, cap, aud, music, mention, sticker, videoEditCfg) {
                     pendingStoryUri = null
                 }
             }

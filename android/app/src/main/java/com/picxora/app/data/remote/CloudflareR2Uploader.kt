@@ -6,6 +6,7 @@ import android.util.Base64
 import com.picxora.app.data.local.ImageCompressor
 import com.picxora.app.data.local.VideoCompressionPreset
 import com.picxora.app.data.local.VideoCompressor
+import com.picxora.app.media.editor.VideoEditConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -98,12 +99,14 @@ object CloudflareR2Uploader {
         workerUrl: String,
         uri: Uri,
         preset: VideoCompressionPreset,
-        prefix: String
+        prefix: String,
+        editConfig: VideoEditConfig = VideoEditConfig()
     ): UploadedVideoResult = withContext(Dispatchers.IO) {
         val compressed = VideoCompressor.compressVideo(
             context = context,
             sourceUri = uri,
-            preset = preset
+            preset = preset,
+            editConfig = editConfig
         )
         try {
             val ts = System.currentTimeMillis()

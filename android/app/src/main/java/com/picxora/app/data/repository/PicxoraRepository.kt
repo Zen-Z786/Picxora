@@ -2,6 +2,7 @@ package com.picxora.app.data.repository
 
 import android.net.Uri
 import com.picxora.app.data.model.*
+import com.picxora.app.media.editor.VideoEditConfig
 
 interface PicxoraRepository {
     suspend fun login(identifier: String, password: String): AuthResponse
@@ -56,7 +57,11 @@ interface PicxoraRepository {
         audience: String = "everyone",
         musicTitle: String = "",
         musicArtist: String = "",
-        musicUrl: String = ""
+        musicUrl: String = "",
+        videoEditConfig: VideoEditConfig = VideoEditConfig(),
+        hideLikeCount: Boolean = false,
+        hideShareCount: Boolean = false,
+        allowRemix: Boolean = true
     ): PostSingleResponse = createPost(imageUris.first(), caption, location)
 
     suspend fun getReels(scope: String = "discover"): FeedResponse = getFeed("discover")
@@ -86,7 +91,8 @@ interface PicxoraRepository {
         musicTitle: String = "",
         musicArtist: String = "",
         mention: String = "",
-        sticker: StoryStickerDto? = null
+        sticker: StoryStickerDto? = null,
+        videoEditConfig: VideoEditConfig = VideoEditConfig()
     ): StorySingleResponse = createStory(imageUri, caption)
     suspend fun interactWithStory(
         storyId: String,

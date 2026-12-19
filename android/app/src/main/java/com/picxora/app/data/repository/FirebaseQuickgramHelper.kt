@@ -11,6 +11,7 @@ import com.picxora.app.data.local.VideoCompressionPreset
 import com.picxora.app.data.model.*
 import com.picxora.app.data.remote.CloudflareR2Uploader
 import com.picxora.app.data.remote.UploadedVideoResult
+import com.picxora.app.media.editor.VideoEditConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -87,14 +88,16 @@ internal class FirebaseQuickgramHelper(
     suspend fun uploadCompressedVideoWithThumb(
         uri: Uri,
         preset: VideoCompressionPreset,
-        prefix: String
+        prefix: String,
+        editConfig: VideoEditConfig = VideoEditConfig()
     ): UploadedVideoResult = withContext(Dispatchers.IO) {
         CloudflareR2Uploader.uploadCompressedVideoUri(
             context = context,
             workerUrl = sessionManager.cloudflareWorkerUrl.value,
             uri = uri,
             preset = preset,
-            prefix = prefix
+            prefix = prefix,
+            editConfig = editConfig
         )
     }
 

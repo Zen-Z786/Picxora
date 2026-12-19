@@ -182,7 +182,24 @@ object ImageCompressor {
         return "data:image/webp;base64,$encoded"
     }
 
-    private fun decodeOrientedBitmap(
+    fun writeBitmapToCacheWebpUri(
+        context: Context,
+        bitmap: Bitmap,
+        prefix: String = "edited",
+        maxDimension: Int = PHOTO_MAX_DIMENSION,
+        quality: Int = PHOTO_QUALITY
+    ): Uri {
+        val bytes = compressBitmapToWebpBytes(
+            bitmap = bitmap,
+            maxDimension = maxDimension,
+            initialQuality = quality
+        )
+        val outFile = java.io.File(context.cacheDir, "${prefix}_${System.currentTimeMillis()}.webp")
+        outFile.writeBytes(bytes)
+        return Uri.fromFile(outFile)
+    }
+
+    fun decodeOrientedBitmap(
         context: Context,
         uri: Uri,
         maxDimension: Int

@@ -15,6 +15,7 @@ import com.picxora.app.data.model.StoryGroupDto
 import com.picxora.app.data.model.StoryStickerDto
 import com.picxora.app.data.model.StoryViewerDto
 import com.picxora.app.data.remote.readableError
+import com.picxora.app.media.editor.VideoEditConfig
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -123,6 +124,7 @@ class FeedViewModel(application: Application) : AndroidViewModel(application) {
         musicArtist: String = "",
         mention: String = "",
         sticker: StoryStickerDto? = null,
+        videoEditConfig: VideoEditConfig = VideoEditConfig(),
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -135,7 +137,8 @@ class FeedViewModel(application: Application) : AndroidViewModel(application) {
                     musicTitle = musicTitle,
                     musicArtist = musicArtist,
                     mention = mention,
-                    sticker = sticker
+                    sticker = sticker,
+                    videoEditConfig = videoEditConfig
                 )
             }.onSuccess {
                 _uiState.update { it.copy(isUploadingStory = false) }

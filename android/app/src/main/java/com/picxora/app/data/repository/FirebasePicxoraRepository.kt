@@ -13,6 +13,7 @@ import com.picxora.app.data.local.ImageCompressor
 import com.picxora.app.data.local.SessionManager
 import com.picxora.app.data.local.VideoCompressionPreset
 import com.picxora.app.data.model.*
+import com.picxora.app.media.editor.VideoEditConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -517,7 +518,11 @@ class FirebasePicxoraRepository(
         audience: String,
         musicTitle: String,
         musicArtist: String,
-        musicUrl: String
+        musicUrl: String,
+        videoEditConfig: VideoEditConfig,
+        hideLikeCount: Boolean,
+        hideShareCount: Boolean,
+        allowRemix: Boolean
     ): PostSingleResponse {
         val myUid = requireUid()
         val userDoc = db().collection("users").document(myUid).get().await()
@@ -540,7 +545,8 @@ class FirebasePicxoraRepository(
             val videoRes = helper.uploadCompressedVideoWithThumb(
                 uri = firstUri,
                 preset = VideoCompressionPreset.REEL,
-                prefix = "reel"
+                prefix = "reel",
+                editConfig = videoEditConfig
             )
             uploadedVideoUrl = videoRes.videoUrl
             uploadedThumbUrl = videoRes.thumbnailUrl
@@ -599,8 +605,9 @@ class FirebasePicxoraRepository(
             "musicUrl" to musicUrl.trim(),
             "isPinned" to false,
             "isArchived" to false,
-            "hideLikeCount" to false,
-            "hideShareCount" to false,
+            "hideLikeCount" to hideLikeCount,
+            "hideShareCount" to hideShareCount,
+            "allowRemix" to allowRemix,
             "likeCount" to 0,
             "shareCount" to 0,
             "pinnedCommentId" to "",
@@ -623,6 +630,10 @@ class FirebasePicxoraRepository(
             mediaList = mediaUrls,
             musicTitle = musicTitle.trim(),
             musicArtist = musicArtist.trim(),
+            isPinned = false,
+            isArchived = false,
+            hideLikeCount = hideLikeCount,
+            hideShareCount = hideShareCount,
             musicUrl = musicUrl.trim(),
             isReel = isReel,
             audience = audience,
@@ -979,7 +990,8 @@ class FirebasePicxoraRepository(
         musicTitle: String,
         musicArtist: String,
         mention: String,
-        sticker: StoryStickerDto?
+        sticker: StoryStickerDto?,
+        videoEditConfig: VideoEditConfig
     ): StorySingleResponse {
         val myUid = requireUid()
         val userDoc = db().collection("users").document(myUid).get().await()
@@ -998,7 +1010,8 @@ class FirebasePicxoraRepository(
             val res = helper.uploadCompressedVideoWithThumb(
                 uri = imageUri,
                 preset = VideoCompressionPreset.STORY_720P,
-                prefix = "story"
+                prefix = "story",
+                editConfig = videoEditConfig
             )
             videoUrl = res.videoUrl
             thumbnailUrl = res.thumbnailUrl
