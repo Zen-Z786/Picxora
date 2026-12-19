@@ -1,5 +1,6 @@
 package com.picxora.app.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,8 +27,10 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.*
@@ -37,9 +40,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.picxora.app.R
 import com.picxora.app.data.local.AppLanguage
 import com.picxora.app.data.local.ImageCompressor
 import com.picxora.app.data.model.HighlightDto
@@ -83,10 +91,13 @@ fun ProfileScreen(
     onDeleteHighlight: (String) -> Unit = {}
 ) {
     val strings = LocalStrings.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedSavedCollection by remember { mutableStateOf("All") }
     var previewPost by remember { mutableStateOf<PostDto?>(null) }
     var activeHighlight by remember { mutableStateOf<HighlightDto?>(null) }
+    var showMenuSheet by remember { mutableStateOf(false) }
     var showArchiveDialog by remember { mutableStateOf(false) }
     var showInsightsDialog by remember { mutableStateOf(false) }
     var showQrDialog by remember { mutableStateOf(false) }
@@ -203,32 +214,169 @@ fun ProfileScreen(
         )
     }
 
+    if (showMenuSheet && user != null) {
+        ModalBottomSheet(
+            onDismissRequest = { showMenuSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "@${user.username}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            showMenuSheet = false
+                            showArchiveDialog = true
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Outlined.Archive, contentDescription = null)
+                        Text(
+                            text = "Archive (${uiState.archivedPosts.size})",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            showMenuSheet = false
+                            onLoadInsights()
+                            showInsightsDialog = true
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Default.BarChart, contentDescription = null)
+                        Text(
+                            text = "Insights",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            showMenuSheet = false
+                            onSettingsClick()
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Default.Settings, contentDescription = null)
+                        Text(
+                            text = strings.settingsTitle,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     if (showQrDialog && user != null) {
+        var linkCopied by remember { mutableStateOf(false) }
+        val profileUrl = "https://picxora-app.web.app/@${user.username}"
         AlertDialog(
             onDismissRequest = { showQrDialog = false },
-            title = { Text("Profile QR / Nametag", fontWeight = FontWeight.Bold) },
+            title = { Text("Share Profile", fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.size(150.dp)
+                        modifier = Modifier.size(160.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Outlined.QrCode2,
-                                contentDescription = null,
+                                contentDescription = "Profile QR Code",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(96.dp)
+                                modifier = Modifier.size(108.dp)
                             )
                         }
                     }
-                    Text("@${user.username}", fontWeight = FontWeight.Bold)
-                    Text("Scan or share @${user.username} to follow on Picxora", style = MaterialTheme.typography.bodySmall)
+                    Text("@${user.username}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = profileUrl,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = if (linkCopied) "Profile link copied ✓" else "Scan QR code or share profile link",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (linkCopied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(profileUrl))
+                                linkCopied = true
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Copy Link")
+                        }
+                        Button(
+                            onClick = {
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, "Follow @${user.username} on Picxora: $profileUrl")
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, "Share Profile"))
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Share")
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -373,8 +521,12 @@ fun ProfileScreen(
             },
             actions = {
                 if (!showBackButton || user?.isOwnProfile == true) {
-                    IconButton(onClick = onSettingsClick) {
-                        Icon(Icons.Default.Settings, contentDescription = strings.settingsTitle)
+                    IconButton(onClick = { showMenuSheet = true }) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_menu_hamburger),
+                            contentDescription = "Menu",
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
                 }
             }
@@ -504,17 +656,17 @@ fun ProfileScreen(
                                         Text(strings.editProfile)
                                     }
                                     OutlinedButton(
-                                        onClick = onSettingsClick,
+                                        onClick = { showQrDialog = true },
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Settings,
+                                            imageVector = Icons.Outlined.Share,
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(Modifier.width(6.dp))
-                                        Text(strings.settingsTitle)
+                                        Text("Share Profile")
                                     }
                                 }
                                 Spacer(Modifier.height(8.dp))
@@ -529,24 +681,6 @@ fun ProfileScreen(
                                                 Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(16.dp))
                                             },
                                             label = { Text("Insights") }
-                                        )
-                                    }
-                                    item {
-                                        AssistChip(
-                                            onClick = { showArchiveDialog = true },
-                                            leadingIcon = {
-                                                Icon(Icons.Outlined.Archive, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            },
-                                            label = { Text("Archive (${uiState.archivedPosts.size})") }
-                                        )
-                                    }
-                                    item {
-                                        AssistChip(
-                                            onClick = { showQrDialog = true },
-                                            leadingIcon = {
-                                                Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            },
-                                            label = { Text("QR Card") }
                                         )
                                     }
                                 }

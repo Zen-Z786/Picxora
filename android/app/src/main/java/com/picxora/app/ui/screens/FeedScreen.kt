@@ -283,101 +283,115 @@ fun FeedScreen(
             }
         )
 
-        StoryBar(
-            currentUser = currentUser,
-            storyGroups = uiState.storyGroups,
-            resolveUrl = resolveUrl,
-            onAddStoryClick = {
-                storyPicker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                )
-            },
-            onStoryGroupClick = { group -> activeStoryGroup = group },
-            liveStreams = uiState.activeLiveStreams,
-            onLiveStreamClick = onWatchLiveStream
-        )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-
         PullToRefreshBox(
             isRefreshing = uiState.isLoading,
             onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize()
         ) {
-            when {
-                uiState.isLoading && uiState.posts.isEmpty() -> {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                item(key = "story_bar") {
+                    StoryBar(
+                        currentUser = currentUser,
+                        storyGroups = uiState.storyGroups,
+                        resolveUrl = resolveUrl,
+                        onAddStoryClick = {
+                            storyPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                            )
+                        },
+                        onStoryGroupClick = { group -> activeStoryGroup = group },
+                        liveStreams = uiState.activeLiveStreams,
+                        onLiveStreamClick = onWatchLiveStream
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                 }
-                uiState.error != null && uiState.posts.isEmpty() -> {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(uiState.error, textAlign = TextAlign.Center)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        PicxoraGradientButton(
-                            text = strings.retry,
-                            onClick = onRefresh,
-                            modifier = Modifier.width(160.dp)
-                        )
-                    }
-                }
-                uiState.posts.isEmpty() -> {
-                    ElevatedCard(
-                        shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.elevatedCardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(horizontal = 24.dp)
-                            .fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
+
+                when {
+                    uiState.isLoading && uiState.posts.isEmpty() -> {
+                        item(key = "feed_loading") {
                             Box(
                                 modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                    .fillMaxWidth()
+                                    .padding(vertical = 72.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.PhotoCamera,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(30.dp)
-                                )
+                                CircularProgressIndicator()
                             }
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = strings.emptyFeedTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = strings.emptyFeedSubtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(20.dp))
-                            PicxoraGradientButton(
-                                text = strings.createPostTitle,
-                                onClick = onCreatePostClick,
-                                modifier = Modifier.fillMaxWidth()
-                            )
                         }
                     }
-                }
-                else -> {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    uiState.error != null && uiState.posts.isEmpty() -> {
+                        item(key = "feed_error") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 56.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(uiState.error, textAlign = TextAlign.Center)
+                                Spacer(modifier = Modifier.height(12.dp))
+                                PicxoraGradientButton(
+                                    text = strings.retry,
+                                    onClick = onRefresh,
+                                    modifier = Modifier.width(160.dp)
+                                )
+                            }
+                        }
+                    }
+                    uiState.posts.isEmpty() -> {
+                        item(key = "feed_empty") {
+                            ElevatedCard(
+                                shape = RoundedCornerShape(22.dp),
+                                colors = CardDefaults.elevatedCardColors(
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                ),
+                                modifier = Modifier
+                                    .padding(horizontal = 24.dp, vertical = 32.dp)
+                                    .fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.PhotoCamera,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Text(
+                                        text = strings.emptyFeedTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = strings.emptyFeedSubtitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.height(20.dp))
+                                    PicxoraGradientButton(
+                                        text = strings.createPostTitle,
+                                        onClick = onCreatePostClick,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    else -> {
                         items(uiState.posts, key = { it.id }) { post ->
                             PostCard(
                                 post = post,
