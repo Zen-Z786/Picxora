@@ -170,9 +170,7 @@ fun CreatePostScreen(
         if (uiState.isVideoSelected) {
             val res = MediaEditExporter.extractFilmstripFrames(context, uri, frameCount = 8)
             filmstripFrames = res.frames
-            filterThumbBitmap = res.frames.firstOrNull()?.let {
-                it.copy(Bitmap.Config.ARGB_8888, false)
-            }
+            filterThumbBitmap = MediaEditExporter.pickRepresentativeFrame(res.frames)
             if (res.durationMs > 0L) {
                 onEditSpecChange { spec ->
                     val maxTrim = res.durationMs.coerceAtMost(30_000L)
@@ -537,6 +535,8 @@ fun CreatePostScreen(
                                 StudioDockTab.FILTER -> StudioFilterStrip(
                                     selectedFilter = spec.filter,
                                     previewBitmap = filterThumbBitmap,
+                                    mediaUri = uiState.selectedUri,
+                                    isVideo = uiState.isVideoSelected,
                                     onSelectFilter = { preset ->
                                         onEditSpecChange { it.copy(filter = preset) }
                                     }

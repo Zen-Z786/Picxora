@@ -1,6 +1,7 @@
 package com.picxora.app.ui.components
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -53,6 +54,8 @@ import androidx.media3.effect.RgbMatrix
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.picxora.app.data.model.AudioTrackDto
 import com.picxora.app.media.editor.AdjustParam
 import com.picxora.app.media.editor.ColorAdjustments
@@ -276,8 +279,11 @@ fun StudioAdjustPanel(
 fun StudioFilterStrip(
     selectedFilter: StudioFilterPreset,
     previewBitmap: Bitmap?,
+    mediaUri: Uri? = null,
+    isVideo: Boolean = false,
     onSelectFilter: (StudioFilterPreset) -> Unit
 ) {
+    val context = LocalContext.current
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(horizontal = 2.dp)
@@ -287,6 +293,7 @@ fun StudioFilterStrip(
             val matrix = remember(preset) {
                 ColorMatrix(ColorGradingMath.buildColorMatrix(preset, ColorAdjustments()).array)
             }
+            val colorFilter = remember(matrix) { ColorFilter.colorMatrix(matrix) }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
@@ -296,9 +303,13 @@ fun StudioFilterStrip(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(58.dp)
+                        .size(60.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(StudioChipDark)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF4F46E5), Color(0xFFEC4899), Color(0xFFF59E0B))
+                            )
+                        )
                         .border(
                             width = if (selected) 2.dp else 1.dp,
                             color = if (selected) StudioAccentBlue else Color(0xFF2C2C38),
@@ -306,21 +317,55 @@ fun StudioFilterStrip(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (previewBitmap != null && !previewBitmap.isRecycled) {
-                        Image(
-                            bitmap = previewBitmap.asImageBitmap(),
-                            contentDescription = preset.label,
-                            contentScale = ContentScale.Crop,
-                            colorFilter = ColorFilter.colorMatrix(matrix),
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Text(
-                            text = preset.label.take(3).uppercase(),
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                    when {
+                        !isVideo && mediaUri != null -> {
+                            AsyncImage(
+                                model = remember(mediaUri) {
+                                    ImageRequest.Builder(context)
+                                        .data(mediaUri)
+                                        .size(180)
+                                        .allowHardware(false)
+                                        .build()
+                                },
+                                contentDescription = preset.label,
+                                contentScale = ContentScale.Crop,
+                                colorFilter = colorFilter,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        previewBitmap != null && !previewBitmap.isRecycled -> {
+                            Image(
+                                bitmap = previewBitmap.asImageBitmap(),
+                                contentDescription = preset.label,
+                                contentScale = ContentScale.Crop,
+                                colorFilter = colorFilter,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        else -> {
+                            // Color-graded mood swatch fallback until frame decodes
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                Color(0xFF2563EB),
+                                                Color(0xFFDB2777),
+                                                Color(0xFFF59E0B)
+                                            )
+                                        )
+                                    )
+                            ) {
+                                Text(
+                                    text = preset.label.take(3).uppercase(),
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.align(Alignment.Center)
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(4.dp))

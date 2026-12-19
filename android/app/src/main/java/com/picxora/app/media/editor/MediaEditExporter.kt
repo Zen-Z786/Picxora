@@ -148,10 +148,25 @@ object MediaEditExporter {
                 val timeUs = ((safeDur.toDouble() / frameCount) * (i + 0.35) * 1000.0).toLong()
                     .coerceIn(0L, safeDur * 1000L)
                 val raw = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
                 if (raw != null) {
-                    val thumb = Bitmap.createScaledBitmap(raw, 72, 108, true)
+                    val thumb = Bitmap.createScaledBitmap(raw, 96, 144, true)
                     if (thumb !== raw) raw.recycle()
-                    frames.add(thumb)
+                    val safeCopy = if (thumb.config == Bitmap.Config.ARGB_8888) {
+                        thumb
+                    } else {
+                        thumb.copy(Bitmap.Config.ARGB_8888, false).also { thumb.recycle() }
+                    }
+                    frames.add(safeCopy)
+                }
+            }
+            if (frames.isEmpty()) {
+                val fallback = retriever.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                    ?: retriever.frameAtTime
+                if (fallback != null) {
+                    val thumb = Bitmap.createScaledBitmap(fallback, 96, 144, true)
+                    if (thumb !== fallback) fallback.recycle()
+                    frames.add(thumb.copy(Bitmap.Config.ARGB_8888, false).also { thumb.recycle() })
                 }
             }
         } catch (_: Exception) {
@@ -159,6 +174,37 @@ object MediaEditExporter {
             runCatching { retriever.release() }
         }
         VideoFilmstripResult(durationMs = durationMs, frames = frames)
+    }
+
+    fun pickRepresentativeFrame(frames: List<Bitmap>): Bitmap? {
+        if (frames.isEmpty()) return null
+        var best: Bitmap? = null
+        var bestScore = -1.0
+        for (bmp in frames) {
+            if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) continue
+            var sumLuma = 0.0
+            var count = 0
+            for (fx in listOf(0.25f, 0.5f, 0.75f)) {
+                for (fy in listOf(0.25f, 0.5f, 0.75f)) {
+                    val px = bmp.getPixel(
+                        (bmp.width * fx).toInt().coerceIn(0, bmp.width - 1),
+                        (bmp.height * fy).toInt().coerceIn(0, bmp.height - 1)
+                    )
+                    val luma = 0.299 * Color.red(px) + 0.587 * Color.green(px) + 0.114 * Color.blue(px)
+                    sumLuma += luma
+                    count++
+                }
+            }
+            val avg = if (count > 0) sumLuma / count else 0.0
+            if (avg > bestScore) {
+                bestScore = avg
+                best = bmp
+            }
+        }
+        if (bestScore < 6.0) return null
+        return (best ?: frames.getOrNull(frames.size / 2) ?: frames.firstOrNull())
+            ?.takeUnless { it.isRecycled }
+            ?.copy(Bitmap.Config.ARGB_8888, false)
     }
 
     suspend fun extractStyledFramePreview(

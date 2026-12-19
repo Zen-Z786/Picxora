@@ -12,6 +12,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -243,13 +244,46 @@ fun ChatThreadScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text("Wallpaper Theme", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("default" to "Dark", "aurora" to "Aurora", "sunset" to "Sunset", "emerald" to "Forest").forEach { (k, lbl) ->
-                            FilterChip(
-                                selected = selTheme == k,
-                                onClick = { selTheme = k },
-                                label = { Text(lbl) }
-                            )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val themes = listOf(
+                            Triple("default", "Dark", listOf(Color(0xFF141418), Color(0xFF22222A))),
+                            Triple("aurora", "Aurora", listOf(Color(0xFF0D1B2A), Color(0xFF4C1D95))),
+                            Triple("sunset", "Sunset", listOf(Color(0xFF7C2D12), Color(0xFF831843))),
+                            Triple("emerald", "Forest", listOf(Color(0xFF064E3B), Color(0xFF0F766E)))
+                        )
+                        themes.forEach { (k, lbl, cols) ->
+                            val selected = selTheme == k
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { selTheme = k }
+                                    .padding(2.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Brush.verticalGradient(cols))
+                                        .border(
+                                            width = if (selected) 2.dp else 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = lbl,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     }
                 }

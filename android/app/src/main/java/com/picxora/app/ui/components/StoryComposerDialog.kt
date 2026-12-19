@@ -134,7 +134,7 @@ fun StoryComposerDialog(
         if (isVideo) {
             val res = MediaEditExporter.extractFilmstripFrames(context, imageUri, frameCount = 7)
             filmstripFrames = res.frames
-            filterThumbBitmap = res.frames.firstOrNull()?.copy(Bitmap.Config.ARGB_8888, false)
+            filterThumbBitmap = MediaEditExporter.pickRepresentativeFrame(res.frames)
             if (res.durationMs > 0L) {
                 editSpec = editSpec.copy(
                     video = editSpec.video.copy(
@@ -534,6 +534,8 @@ fun StoryComposerDialog(
                                     StudioFilterStrip(
                                         selectedFilter = editSpec.filter,
                                         previewBitmap = filterThumbBitmap,
+                                        mediaUri = imageUri,
+                                        isVideo = isVideo,
                                         onSelectFilter = { editSpec = editSpec.copy(filter = it) }
                                     )
                                 }
