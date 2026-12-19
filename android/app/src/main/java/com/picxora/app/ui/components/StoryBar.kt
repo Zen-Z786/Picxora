@@ -93,7 +93,10 @@ fun StoryBar(
     val strings = LocalStrings.current
     val context = LocalContext.current
     val ownGroup = storyGroups.firstOrNull { it.isOwn }
-    val otherGroups = storyGroups.filterNot { it.isOwn }
+    val otherGroups = remember(storyGroups) {
+        val others = storyGroups.filterNot { it.isOwn }
+        others.filter { it.hasUnseen } + others.filterNot { it.hasUnseen }
+    }
 
     LaunchedEffect(storyGroups) {
         storyGroups.take(6).mapNotNull { it.stories.firstOrNull() }.forEach { story ->
@@ -525,31 +528,33 @@ fun StoryViewerDialog(
                     )
                 }
         ) {
-            if (currentStory.isVideo) {
-                PicxoraVideoPlayer(
-                    videoSource = resolveUrl(currentStory.videoUrl),
-                    posterSource = resolveUrl(currentStory.thumbnailUrl.ifBlank { currentStory.imageUrl }),
-                    isPlaying = !isPaused,
-                    muted = false,
-                    cropFill = false,
-                    repeat = false,
-                    onProgress = { posMs, durMs, _ ->
-                        if (durMs > 0L) {
-                            activeProgress = (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
-                        }
-                    },
-                    onCompleted = { advanceStoryOrGroup() },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                AsyncImage(
-                    model = ImageCompressor.toCoilModel(resolveUrl(currentStory.imageUrl)),
-                    contentDescription = currentStory.caption,
-                    contentScale = ContentScale.Fit,
-                    onSuccess = { photoReady = true },
-                    onError = { photoReady = true },
-                    modifier = Modifier.fillMaxSize()
-                )
+            key(currentStory.id) {
+                if (currentStory.isVideo) {
+                    PicxoraVideoPlayer(
+                        videoSource = resolveUrl(currentStory.videoUrl),
+                        posterSource = resolveUrl(currentStory.thumbnailUrl.ifBlank { currentStory.imageUrl }),
+                        isPlaying = !isPaused,
+                        muted = false,
+                        cropFill = false,
+                        repeat = false,
+                        onProgress = { posMs, durMs, _ ->
+                            if (durMs > 0L) {
+                                activeProgress = (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
+                            }
+                        },
+                        onCompleted = { advanceStoryOrGroup() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    AsyncImage(
+                        model = ImageCompressor.toCoilModel(resolveUrl(currentStory.imageUrl)),
+                        contentDescription = currentStory.caption,
+                        contentScale = ContentScale.Fit,
+                        onSuccess = { photoReady = true },
+                        onError = { photoReady = true },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
 
             Column(
@@ -768,14 +773,13 @@ fun StoryViewerDialog(
                 }
             }
 
-            // Bottom Caption + Owner Viewers OR Viewer Reactions & Reply Bar
+            // Transparent bottom overlay: caption + owner actions OR viewer reply bar (no black footer bar)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .imePadding()
-                    .background(Color.Black.copy(alpha = 0.65f))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {

@@ -115,11 +115,21 @@ fun FeedScreen(
         }
     }
 
-    // Match visual StoryBar order: own group first, then others
+    // Match visual StoryBar order: own group first, then unseen others, then seen others
     val orderedStoryGroups = remember(uiState.storyGroups) {
         val own = uiState.storyGroups.filter { it.isOwn }
         val others = uiState.storyGroups.filterNot { it.isOwn }
-        own + others
+        own + others.filter { it.hasUnseen } + others.filterNot { it.hasUnseen }
+    }
+
+    // Snapshot queue order when opening the viewer so marking current story seen doesn't reorder groups mid-session
+    var sessionQueueIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(activeStoryGroup != null) {
+        sessionQueueIds = if (activeStoryGroup != null) {
+            orderedStoryGroups.map { it.author.id }
+        } else {
+            emptyList()
+        }
     }
 
     // Keep open story group synced when stories list refreshes (e.g. after delete)
@@ -127,7 +137,8 @@ fun FeedScreen(
         orderedStoryGroups.firstOrNull { it.author.id == open.author.id }
     }
     if (syncedActiveGroup != null) {
-        val currentGroupIdx = orderedStoryGroups.indexOfFirst { it.author.id == syncedActiveGroup.author.id }
+        val queue = sessionQueueIds.ifEmpty { orderedStoryGroups.map { it.author.id } }
+        val queueIdx = queue.indexOf(syncedActiveGroup.author.id)
         StoryViewerDialog(
             group = syncedActiveGroup,
             currentUserId = currentUserId,
@@ -142,12 +153,17 @@ fun FeedScreen(
             onReplyDm = onReplyStoryDm,
             onAddToHighlight = onAddToHighlight,
             onNextGroup = {
-                val nextGroup = orderedStoryGroups.getOrNull(currentGroupIdx + 1)
-                activeStoryGroup = nextGroup
+                // Only auto-switch to subsequent users who still have unseen stories; otherwise return to Home
+                val nextUnseenGroup = queue
+                    .drop((queueIdx + 1).coerceAtLeast(0))
+                    .mapNotNull { uid -> uiState.storyGroups.firstOrNull { it.author.id == uid } }
+                    .firstOrNull { it.hasUnseen && it.stories.isNotEmpty() }
+                activeStoryGroup = nextUnseenGroup
             },
             onPreviousGroup = {
-                if (currentGroupIdx > 0) {
-                    activeStoryGroup = orderedStoryGroups[currentGroupIdx - 1]
+                if (queueIdx > 0) {
+                    val prevUid = queue[queueIdx - 1]
+                    activeStoryGroup = uiState.storyGroups.firstOrNull { it.author.id == prevUid }
                 }
             }
         )
