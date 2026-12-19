@@ -64,10 +64,20 @@ class SessionManager(context: Context) {
     private val _firebaseConfig = MutableStateFlow(loadFirebaseConfig())
     val firebaseConfig: StateFlow<FirebaseConfig> = _firebaseConfig.asStateFlow()
 
-    private val _cloudflareWorkerUrl = MutableStateFlow(
-        prefs.getString(KEY_CF_WORKER_URL, DEFAULT_CLOUDFLARE_WORKER_URL) ?: DEFAULT_CLOUDFLARE_WORKER_URL
-    )
+    private val _cloudflareWorkerUrl = MutableStateFlow(loadCloudflareWorkerUrl())
     val cloudflareWorkerUrl: StateFlow<String> = _cloudflareWorkerUrl.asStateFlow()
+
+    private fun loadCloudflareWorkerUrl(): String {
+        val saved = prefs.getString(KEY_CF_WORKER_URL, null)?.trim().orEmpty()
+        return if (saved.isBlank() || saved == LEGACY_INDIAGRAM_WORKER_URL) {
+            if (saved == LEGACY_INDIAGRAM_WORKER_URL) {
+                prefs.edit().putString(KEY_CF_WORKER_URL, DEFAULT_CLOUDFLARE_WORKER_URL).apply()
+            }
+            DEFAULT_CLOUDFLARE_WORKER_URL
+        } else {
+            saved
+        }
+    }
 
     fun saveSession(token: String, user: UserDto) {
         prefs.edit()
@@ -197,7 +207,8 @@ class SessionManager(context: Context) {
 
     companion object {
         const val DEFAULT_BASE_URL = "http://127.0.0.1:4000/"
-        const val DEFAULT_CLOUDFLARE_WORKER_URL = "https://quickgram-upload.dangerking0d.workers.dev"
+        const val DEFAULT_CLOUDFLARE_WORKER_URL = "https://picxora-upload.dangerking0d.workers.dev"
+        private const val LEGACY_INDIAGRAM_WORKER_URL = "https://quickgram-upload.dangerking0d.workers.dev"
         private const val KEY_TOKEN = "auth_token"
         private const val KEY_USER_ID_STR = "user_id_str"
         private const val KEY_USERNAME = "username"

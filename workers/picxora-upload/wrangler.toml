@@ -1,0 +1,11 @@
+name = "picxora-upload"
+main = "worker.js"
+compatibility_date = "2026-12-19"
+
+[vars]
+WORKER_DISPLAY_NAME = "Picxora Media Upload Worker"
+FIREBASE_PROJECT_ID = "picxora-app"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "picxora-media"

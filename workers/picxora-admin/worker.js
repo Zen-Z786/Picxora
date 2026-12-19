@@ -109,8 +109,8 @@ function jsonResponse(data, status = 200) {
 }
 
 function publicMediaUrl(requestUrl, env, key) {
-  const configuredBase = (env?.R2_PUBLIC_BASE || "").trim().replace(/\/+$/, "");
-  if (configuredBase) return `${configuredBase}/${key}`;
+  const configuredBase = (env?.R2_PUBLIC_BASE || "https://picxora-upload.dangerking0d.workers.dev/media").trim().replace(/\/+$/, "");
+  if (configuredBase) return `${configuredBase}/${encodeURIComponent(key)}`;
   return `${requestUrl.origin}/media/${encodeURIComponent(key)}`;
 }
 
@@ -126,7 +126,7 @@ function renderAdminHtml(origin, env) {
   const adminEmail = env?.ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL;
   const adminUid = env?.ADMIN_UID || DEFAULT_ADMIN_UID;
   const workerTitle = env?.WORKER_DISPLAY_NAME || WORKER_DISPLAY_NAME;
-  const r2Base = (env?.R2_PUBLIC_BASE || `${origin}/media`).replace(/\/+$/, "");
+  const r2Base = (env?.R2_PUBLIC_BASE || "https://picxora-upload.dangerking0d.workers.dev/media").replace(/\/+$/, "");
 
   return `<!doctype html>
 <html lang="en">
@@ -299,6 +299,7 @@ function renderAdminHtml(origin, env) {
         await setDoc(doc(db, "appConfig", "worker"), {
           workerName: WORKER_NAME,
           workerUrl: window.location.origin,
+          uploadWorkerUrl: "https://picxora-upload.dangerking0d.workers.dev",
           projectId: "${FIREBASE_WEB_CONFIG.projectId}",
           repo: "Zen-Z786/Picxora",
           updatedBy: currentUser?.email || ADMIN_EMAIL,
