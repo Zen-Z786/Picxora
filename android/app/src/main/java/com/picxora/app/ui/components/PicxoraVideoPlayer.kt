@@ -1,5 +1,7 @@
 package com.picxora.app.ui.components
 
+import android.view.LayoutInflater
+import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +17,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +30,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import com.picxora.app.R
 import com.picxora.app.data.local.ImageCompressor
 import com.picxora.app.media.MediaCacheManager
 import kotlinx.coroutines.delay
@@ -112,10 +116,14 @@ fun PicxoraVideoPlayer(
         }
     }
 
-    Box(modifier = modifier) {
+    Box(modifier = modifier.clipToBounds()) {
         AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
+                (LayoutInflater.from(ctx).inflate(R.layout.view_texture_player, null, false) as PlayerView).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
                     useController = false
                     resizeMode = if (cropFill) {
                         AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -129,8 +137,18 @@ fun PicxoraVideoPlayer(
                 if (view.player !== exoPlayer) {
                     view.player = exoPlayer
                 }
+                val desiredResize = if (cropFill) {
+                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                } else {
+                    AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
+                if (view.resizeMode != desiredResize) {
+                    view.resizeMode = desiredResize
+                }
             },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
         )
 
         if (!firstFrameRendered && posterSource.isNotBlank()) {

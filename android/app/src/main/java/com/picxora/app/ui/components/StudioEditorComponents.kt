@@ -2,6 +2,8 @@ package com.picxora.app.ui.components
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.LayoutInflater
+import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -29,6 +31,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,6 +59,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.picxora.app.R
 import com.picxora.app.data.model.AudioTrackDto
 import com.picxora.app.media.editor.AdjustParam
 import com.picxora.app.media.editor.ColorAdjustments
@@ -962,7 +966,11 @@ fun StudioVideoStagePlayer(
 
     AndroidView(
         factory = { ctx ->
-            PlayerView(ctx).apply {
+            (LayoutInflater.from(ctx).inflate(R.layout.view_texture_player, null, false) as PlayerView).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
                 useController = false
                 resizeMode = if (cropFill) {
                     AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -982,7 +990,7 @@ fun StudioVideoStagePlayer(
                 AspectRatioFrameLayout.RESIZE_MODE_FIT
             }
         },
-        modifier = modifier
+        modifier = modifier.clipToBounds()
     )
 }
 
