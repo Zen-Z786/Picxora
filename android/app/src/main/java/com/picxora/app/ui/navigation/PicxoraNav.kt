@@ -513,7 +513,8 @@ fun PicxoraMainShell(
                         feedViewModel.loadFeed()
                     },
                     onLoadInsights = profileViewModel::loadInsights,
-                    onDeleteHighlight = profileViewModel::toggleHighlightDelete
+                    onDeleteHighlight = profileViewModel::toggleHighlightDelete,
+                    onCreateHighlight = profileViewModel::createHighlight
                 )
             }
 

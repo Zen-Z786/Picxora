@@ -7,8 +7,10 @@ import androidx.lifecycle.viewModelScope
 import com.picxora.app.PicxoraApp
 import com.picxora.app.data.local.AppLanguage
 import com.picxora.app.data.model.HighlightDto
+import com.picxora.app.data.model.HighlightItemDto
 import com.picxora.app.data.model.InsightsSummaryDto
 import com.picxora.app.data.model.PostDto
+import com.picxora.app.data.model.StoryDto
 import com.picxora.app.data.model.UserDto
 import com.picxora.app.data.model.UserSummaryDto
 import com.picxora.app.data.remote.readableError
@@ -30,12 +32,14 @@ data class ProfileUiState(
     val savedPosts: List<PostDto> = emptyList(),
     val archivedPosts: List<PostDto> = emptyList(),
     val highlights: List<HighlightDto> = emptyList(),
+    val ownStories: List<StoryDto> = emptyList(),
     val savedCollections: List<String> = listOf("All", "Favorites"),
     val blockedUsers: List<UserSummaryDto> = emptyList(),
     val insights: InsightsSummaryDto? = null,
     val statusMessage: String? = null,
     val isLoading: Boolean = false,
     val isSavingProfile: Boolean = false,
+    val isCreatingHighlight: Boolean = false,
     val error: String? = null,
     val connectionsModal: ConnectionsModalState? = null
 )
@@ -58,6 +62,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
                     app.sessionManager.updateUser(res.user)
                     loadSavedPosts()
                     loadArchivedPosts()
+                    loadOwnStories()
                 }
                 loadHighlights(res.user.id)
             }.onFailure { err ->
@@ -92,6 +97,59 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             runCatching { app.repository().getHighlights(userId) }
                 .onSuccess { list -> _uiState.update { it.copy(highlights = list) } }
+        }
+    }
+
+    fun loadOwnStories() {
+        viewModelScope.launch {
+            runCatching {
+                app.repository().getStories().groups.firstOrNull { it.isOwn }?.stories.orEmpty()
+            }.onSuccess { stories ->
+                _uiState.update { it.copy(ownStories = stories) }
+            }
+        }
+    }
+
+    fun createHighlight(
+        title: String,
+        imageUrl: String = "",
+        caption: String = "",
+        photoUri: Uri? = null,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCreatingHighlight = true) }
+            runCatching {
+                val repo = app.repository()
+                if (photoUri != null) {
+                    repo.createHighlightFromUri(title, photoUri, caption)
+                } else {
+                    repo.createHighlight(
+                        title = title,
+                        item = HighlightItemDto(
+                            id = System.currentTimeMillis().toString(),
+                            imageUrl = imageUrl,
+                            caption = caption
+                        )
+                    )
+                }
+            }.onSuccess { created ->
+                _uiState.update { s ->
+                    s.copy(
+                        isCreatingHighlight = false,
+                        highlights = if (created != null) listOf(created) + s.highlights else s.highlights,
+                        statusMessage = "Story Highlight added"
+                    )
+                }
+                onDone()
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isCreatingHighlight = false,
+                        statusMessage = err.readableError("Failed to create highlight")
+                    )
+                }
+            }
         }
     }
 

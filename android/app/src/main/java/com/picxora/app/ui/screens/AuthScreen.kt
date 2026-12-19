@@ -248,11 +248,10 @@ fun AuthScreen(
             if (backendMode == BackendMode.FIREBASE && !isFirebaseReady) {
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedCard(
-                    onClick = { showServerDialog = true },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Firebase not linked yet — tap here or ⚙️ above to enter Firebase config (or switch to Custom Server).",
+                        text = "Firebase config missing. Rebuild with google-services.json.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(12.dp)

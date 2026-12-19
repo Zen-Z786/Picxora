@@ -1,6 +1,10 @@
 package com.picxora.app.ui.screens
 
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,8 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
@@ -45,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.picxora.app.R
@@ -88,7 +95,8 @@ fun ProfileScreen(
     onToggleBlockUser: () -> Unit = {},
     onUnarchivePost: (PostDto) -> Unit = {},
     onLoadInsights: () -> Unit = {},
-    onDeleteHighlight: (String) -> Unit = {}
+    onDeleteHighlight: (String) -> Unit = {},
+    onCreateHighlight: (title: String, imageUrl: String, caption: String, photoUri: Uri?, onDone: () -> Unit) -> Unit = { _, _, _, _, onDone -> onDone() }
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -101,8 +109,140 @@ fun ProfileScreen(
     var showArchiveDialog by remember { mutableStateOf(false) }
     var showInsightsDialog by remember { mutableStateOf(false) }
     var showQrDialog by remember { mutableStateOf(false) }
+    var showNewHighlightDialog by remember { mutableStateOf(false) }
 
     val user = uiState.user
+
+    if (showNewHighlightDialog && user != null) {
+        var hlTitle by remember { mutableStateOf("") }
+        var selectedMediaUrl by remember {
+            mutableStateOf(
+                uiState.ownStories.firstOrNull()?.let { it.thumbnailUrl.ifBlank { it.imageUrl } }
+                    ?: uiState.posts.firstOrNull()?.gridThumbUrl.orEmpty()
+            )
+        }
+        var selectedCaption by remember { mutableStateOf("") }
+        var pickedGalleryUri by remember { mutableStateOf<Uri?>(null) }
+
+        val hlPicker = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia()
+        ) { uri ->
+            if (uri != null) {
+                pickedGalleryUri = uri
+                selectedMediaUrl = ""
+            }
+        }
+
+        val storyAndPostChoices = remember(uiState.ownStories, uiState.posts) {
+            val fromStories = uiState.ownStories.mapNotNull { st ->
+                val src = st.thumbnailUrl.ifBlank { st.imageUrl }
+                if (src.isBlank()) null else Triple(src, st.caption, "Story")
+            }
+            val fromPosts = uiState.posts.take(12).mapNotNull { p ->
+                val src = p.gridThumbUrl
+                if (src.isBlank()) null else Triple(src, p.caption, "Post")
+            }
+            fromStories + fromPosts
+        }
+
+        AlertDialog(
+            onDismissRequest = { if (!uiState.isCreatingHighlight) showNewHighlightDialog = false },
+            title = { Text("New Story Highlight", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = hlTitle,
+                        onValueChange = { hlTitle = it },
+                        label = { Text("Highlight Name") },
+                        placeholder = { Text("e.g. Travel, Memories, Best") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (storyAndPostChoices.isNotEmpty()) {
+                        Text(
+                            text = if (uiState.ownStories.isNotEmpty()) "Pick from Stories or Posts" else "Pick from Posts",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(storyAndPostChoices) { (src, cap, tag) ->
+                                val isSel = pickedGalleryUri == null && selectedMediaUrl == src
+                                Box(
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(
+                                            width = if (isSel) 2.5.dp else 1.dp,
+                                            color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable {
+                                            pickedGalleryUri = null
+                                            selectedMediaUrl = src
+                                            selectedCaption = cap
+                                        }
+                                ) {
+                                    AsyncImage(
+                                        model = ImageCompressor.toCoilModel(resolveUrl(src)),
+                                        contentDescription = tag,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    if (isSel) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(3.dp)
+                                                .size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            hlPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (pickedGalleryUri != null) "Photo Selected from Gallery ✓" else "Choose Photo from Gallery")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !uiState.isCreatingHighlight && (pickedGalleryUri != null || selectedMediaUrl.isNotBlank()),
+                    onClick = {
+                        onCreateHighlight(
+                            hlTitle.trim().ifBlank { "Highlight" },
+                            selectedMediaUrl,
+                            selectedCaption,
+                            pickedGalleryUri
+                        ) {
+                            showNewHighlightDialog = false
+                        }
+                    }
+                ) {
+                    Text(if (uiState.isCreatingHighlight) strings.uploading else "Add Highlight")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !uiState.isCreatingHighlight,
+                    onClick = { showNewHighlightDialog = false }
+                ) { Text(strings.cancel) }
+            }
+        )
+    }
 
     activeHighlight?.let { hl ->
         AlertDialog(
@@ -507,10 +647,24 @@ fun ProfileScreen(
                 containerColor = MaterialTheme.colorScheme.background
             ),
             title = {
-                Text(
-                    text = user?.username ?: strings.profileTab,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = user?.username ?: strings.profileTab,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (user != null) {
+                        VerifiedBadge(
+                            isVerified = user.isVerified,
+                            verifiedTier = user.verifiedTier,
+                            size = 16.dp
+                        )
+                    }
+                }
             },
             navigationIcon = {
                 if (showBackButton) {
@@ -608,7 +762,6 @@ fun ProfileScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
-                                VerifiedBadge(isVerified = user.isVerified, verifiedTier = user.verifiedTier)
                                 if (user.pronouns.isNotBlank()) {
                                     Text(
                                         text = user.pronouns,
@@ -667,21 +820,6 @@ fun ProfileScreen(
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text("Share Profile")
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    item {
-                                        AssistChip(
-                                            onClick = {
-                                                onLoadInsights()
-                                                showInsightsDialog = true
-                                            },
-                                            leadingIcon = {
-                                                Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            },
-                                            label = { Text("Insights") }
-                                        )
                                     }
                                 }
                             } else {
@@ -759,8 +897,8 @@ fun ProfileScreen(
                                 }
                             }
 
-                            if (uiState.highlights.isNotEmpty() && (user.isOwnProfile || !user.isPrivate || user.isFollowing)) {
-                                Spacer(Modifier.height(10.dp))
+                            if (user.isOwnProfile || (uiState.highlights.isNotEmpty() && (!user.isPrivate || user.isFollowing))) {
+                                Spacer(Modifier.height(12.dp))
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     items(uiState.highlights, key = { it.id }) { hl ->
                                         Column(
@@ -792,7 +930,34 @@ fun ProfileScreen(
                                                 }
                                             }
                                             Spacer(Modifier.height(4.dp))
-                                            Text(hl.title, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            Text(hl.title, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                    if (user.isOwnProfile) {
+                                        item(key = "add_highlight") {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier
+                                                    .width(66.dp)
+                                                    .clickable { showNewHighlightDialog = true }
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(56.dp)
+                                                        .clip(CircleShape)
+                                                        .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Add,
+                                                        contentDescription = "New Highlight",
+                                                        modifier = Modifier.size(24.dp)
+                                                    )
+                                                }
+                                                Spacer(Modifier.height(4.dp))
+                                                Text("New", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            }
                                         }
                                     }
                                 }

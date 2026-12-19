@@ -99,6 +99,7 @@ interface PicxoraRepository {
 
     suspend fun getHighlights(userId: String): List<HighlightDto> = emptyList()
     suspend fun createHighlight(title: String, item: HighlightItemDto): HighlightDto? = null
+    suspend fun createHighlightFromUri(title: String, imageUri: Uri, caption: String = ""): HighlightDto? = null
     suspend fun deleteHighlight(highlightId: String) {}
 
     suspend fun updateProfileExtended(

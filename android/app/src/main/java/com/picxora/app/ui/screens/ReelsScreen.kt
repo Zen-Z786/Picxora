@@ -49,6 +49,7 @@ import com.picxora.app.ui.components.CommentsBottomSheet
 import com.picxora.app.ui.components.PicxoraGradientButton
 import com.picxora.app.ui.components.PicxoraVideoPlayer
 import com.picxora.app.ui.components.UserAvatar
+import com.picxora.app.ui.components.VerifiedBadge
 import com.picxora.app.ui.theme.InstaPink
 import com.picxora.app.viewmodel.FeedUiState
 import kotlinx.coroutines.delay
@@ -418,12 +419,22 @@ fun ReelsScreen(
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Column {
-                                    Text(
-                                        text = "@${post.author.username}",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Text(
+                                            text = "@${post.author.username}",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleSmall
+                                        )
+                                        VerifiedBadge(
+                                            isVerified = post.author.isVerified,
+                                            verifiedTier = post.author.verifiedTier,
+                                            size = 13.dp
+                                        )
+                                    }
                                     if (post.location.isNotBlank()) {
                                         Text(
                                             text = post.location,

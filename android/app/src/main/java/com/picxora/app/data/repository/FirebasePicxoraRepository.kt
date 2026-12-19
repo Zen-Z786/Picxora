@@ -1614,6 +1614,17 @@ class FirebasePicxoraRepository(
     override suspend fun getBlockedUsers(): List<UserSummaryDto> = helper.getBlockedUsers()
     override suspend fun getHighlights(userId: String): List<HighlightDto> = helper.getHighlights(userId)
     override suspend fun createHighlight(title: String, item: HighlightItemDto): HighlightDto? = helper.createHighlight(title, item)
+    override suspend fun createHighlightFromUri(title: String, imageUri: Uri, caption: String): HighlightDto? {
+        val uploadedUrl = uploadImage("stories", imageUri)
+        return helper.createHighlight(
+            title = title,
+            item = HighlightItemDto(
+                id = System.currentTimeMillis().toString(),
+                imageUrl = uploadedUrl,
+                caption = caption
+            )
+        )
+    }
     override suspend fun deleteHighlight(highlightId: String) = helper.deleteHighlight(highlightId)
     override suspend fun requestVerification(tier: String, note: String) = helper.requestVerification(tier, note)
     override suspend fun deactivateAccount(reason: String) = helper.deactivateAccount(reason)
