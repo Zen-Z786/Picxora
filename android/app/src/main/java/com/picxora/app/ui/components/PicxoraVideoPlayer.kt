@@ -3,6 +3,8 @@ package com.picxora.app.ui.components
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -10,9 +12,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -22,6 +27,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.picxora.app.data.local.ImageCompressor
+import com.picxora.app.media.MediaCacheManager
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -35,13 +41,18 @@ fun PicxoraVideoPlayer(
 ) {
     val context = LocalContext.current
     var firstFrameRendered by remember(videoSource) { mutableStateOf(false) }
+    var isBuffering by remember(videoSource) { mutableStateOf(true) }
 
     val exoPlayer = remember(videoSource) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(videoSource))
-            repeatMode = Player.REPEAT_MODE_ONE
-            prepare()
-        }
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(MediaCacheManager.buildCachedMediaSourceFactory(context))
+            .setLoadControl(MediaCacheManager.createLowLatencyLoadControl())
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(videoSource))
+                repeatMode = Player.REPEAT_MODE_ONE
+                prepare()
+            }
     }
 
     LaunchedEffect(exoPlayer, isPlaying, muted) {
@@ -53,6 +64,14 @@ fun PicxoraVideoPlayer(
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 firstFrameRendered = true
+                isBuffering = false
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY) {
+                    isBuffering = false
+                }
             }
         }
         exoPlayer.addListener(listener)
@@ -89,6 +108,16 @@ fun PicxoraVideoPlayer(
                 contentDescription = null,
                 contentScale = if (cropFill) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        if (isBuffering && !firstFrameRendered) {
+            CircularProgressIndicator(
+                color = Color.White.copy(alpha = 0.85f),
+                strokeWidth = 2.dp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(28.dp)
             )
         }
     }

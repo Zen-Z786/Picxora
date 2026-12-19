@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.ImageRequest
 import com.picxora.app.R
 import com.picxora.app.data.local.ImageCompressor
 import com.picxora.app.data.model.LiveStreamDto
@@ -60,6 +62,7 @@ import com.picxora.app.data.model.StoryViewerDto
 import com.picxora.app.data.model.UserDto
 import com.picxora.app.i18n.LocalStrings
 import com.picxora.app.i18n.formatRelativeTime
+import com.picxora.app.media.MediaCacheManager
 import com.picxora.app.ui.theme.InstaPink
 import com.picxora.app.ui.theme.PicxoraBrandGradient
 import kotlinx.coroutines.Dispatchers
@@ -87,8 +90,28 @@ fun StoryBar(
     onLiveStreamClick: (LiveStreamDto) -> Unit = {}
 ) {
     val strings = LocalStrings.current
+    val context = LocalContext.current
     val ownGroup = storyGroups.firstOrNull { it.isOwn }
     val otherGroups = storyGroups.filterNot { it.isOwn }
+
+    LaunchedEffect(storyGroups) {
+        storyGroups.take(6).mapNotNull { it.stories.firstOrNull() }.forEach { story ->
+            if (story.isVideo && story.videoUrl.isNotBlank()) {
+                launch {
+                    MediaCacheManager.prefetchVideo(context, resolveUrl(story.videoUrl))
+                }
+            } else if (story.imageUrl.isNotBlank()) {
+                val model = ImageCompressor.toCoilModel(resolveUrl(story.imageUrl))
+                if (model != null) {
+                    context.imageLoader.enqueue(
+                        ImageRequest.Builder(context)
+                            .data(model)
+                            .build()
+                    )
+                }
+            }
+        }
+    }
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
@@ -296,6 +319,14 @@ fun StoryViewerDialog(
 
     LaunchedEffect(currentStory.id) {
         onViewed(currentStory.id)
+    }
+
+    // Pre-cache next story video & image so tapping to next slide is instant
+    LaunchedEffect(safeIndex, stories.size) {
+        val next = stories.getOrNull(safeIndex + 1)
+        if (next != null && next.isVideo && next.videoUrl.isNotBlank()) {
+            MediaCacheManager.prefetchVideo(context, resolveUrl(next.videoUrl))
+        }
     }
 
     fun shareStory(toWhatsApp: Boolean) {
@@ -523,35 +554,13 @@ fun StoryViewerDialog(
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IconButton(
-                            onClick = { showMoreSheet = true },
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.42f))
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_more_vert_dots),
-                                contentDescription = "More",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.42f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = strings.cancel,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = strings.cancel,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
 
