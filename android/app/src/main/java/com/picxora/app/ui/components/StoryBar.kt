@@ -1,5 +1,13 @@
 package com.picxora.app.ui.components
 
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,11 +20,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,6 +40,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.picxora.app.R
 import com.picxora.app.data.local.ImageCompressor
 import com.picxora.app.data.model.LiveStreamDto
 import com.picxora.app.data.model.StoryDto
@@ -44,6 +62,11 @@ import com.picxora.app.i18n.LocalStrings
 import com.picxora.app.i18n.formatRelativeTime
 import com.picxora.app.ui.theme.InstaPink
 import com.picxora.app.ui.theme.PicxoraBrandGradient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.URL
 
 private val CloseFriendsBrush = Brush.linearGradient(
     colors = listOf(Color(0xFF10B981), Color(0xFF22C55E))
@@ -232,6 +255,7 @@ fun StoryBar(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StoryViewerDialog(
     group: StoryGroupDto,
@@ -248,6 +272,10 @@ fun StoryViewerDialog(
     onAddToHighlight: (title: String, story: StoryDto) -> Unit = { _, _ -> }
 ) {
     val strings = LocalStrings.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+
     var index by remember(group.author.id) { mutableIntStateOf(0) }
     val stories = group.stories
     if (stories.isEmpty()) {
@@ -260,6 +288,7 @@ fun StoryViewerDialog(
 
     var showViewersDialog by remember { mutableStateOf(false) }
     var showHighlightDialog by remember { mutableStateOf(false) }
+    var showMoreSheet by remember { mutableStateOf(false) }
     var replyDraft by remember(currentStory.id) { mutableStateOf("") }
     var votedIdx by remember(currentStory.id) { mutableStateOf<Int?>(null) }
     var questionAnswer by remember(currentStory.id) { mutableStateOf("") }
@@ -267,6 +296,45 @@ fun StoryViewerDialog(
 
     LaunchedEffect(currentStory.id) {
         onViewed(currentStory.id)
+    }
+
+    fun shareStory(toWhatsApp: Boolean) {
+        val mediaUrl = resolveUrl(currentStory.videoUrl.ifBlank { currentStory.imageUrl })
+        val text = buildString {
+            if (currentStory.caption.isNotBlank()) append(currentStory.caption).append("\n")
+            append("Check @${group.author.username}'s story on Picxora: $mediaUrl")
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+            if (toWhatsApp) setPackage("com.whatsapp")
+        }
+        runCatching {
+            context.startActivity(
+                if (toWhatsApp) intent else Intent.createChooser(intent, "Share Story")
+            )
+        }.onFailure {
+            if (toWhatsApp) {
+                val fallback = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                runCatching { context.startActivity(Intent.createChooser(fallback, "Share Story")) }
+            }
+        }
+    }
+
+    fun saveStory() {
+        val url = resolveUrl(currentStory.videoUrl.ifBlank { currentStory.imageUrl })
+        val isVid = currentStory.isVideo
+        scope.launch {
+            val saved = saveStoryMediaToDevice(context, url, isVid)
+            Toast.makeText(
+                context,
+                if (saved) "Story saved to device" else "Could not save story",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     if (showViewersDialog) {
@@ -412,16 +480,32 @@ fun StoryViewerDialog(
                     UserAvatar(
                         imageUrl = resolveUrl(group.author.avatarUrl),
                         fallbackName = group.author.fullName,
-                        size = 34.dp
+                        size = 34.dp,
+                        showRing = true
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
                             Text(
                                 text = group.author.username,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.titleSmall
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            VerifiedBadge(
+                                isVerified = group.author.isVerified,
+                                verifiedTier = group.author.verifiedTier,
+                                size = 14.dp
+                            )
+                            Text(
+                                text = formatRelativeTime(currentStory.createdAt, strings),
+                                color = Color.White.copy(alpha = 0.78f),
+                                style = MaterialTheme.typography.labelSmall
                             )
                             if (currentStory.audience == "close_friends") {
                                 Surface(
@@ -438,26 +522,36 @@ fun StoryViewerDialog(
                                 }
                             }
                         }
-                        Text(
-                            text = formatRelativeTime(currentStory.createdAt, strings),
-                            color = Color.White.copy(alpha = 0.75f),
-                            style = MaterialTheme.typography.labelSmall
-                        )
                     }
-                    if (isOwner) {
-                        IconButton(onClick = { showHighlightDialog = true }) {
-                            Icon(Icons.Outlined.BookmarkAdd, contentDescription = "Highlight", tint = Color.White)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IconButton(
+                            onClick = { showMoreSheet = true },
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.42f))
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_more_vert_dots),
+                                contentDescription = "More",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
-                        IconButton(onClick = {
-                            onDelete(currentStory.id)
-                            if (stories.size <= 1) onDismiss()
-                            else if (safeIndex >= stories.lastIndex) index = (safeIndex - 1).coerceAtLeast(0)
-                        }) {
-                            Icon(Icons.Default.DeleteOutline, contentDescription = strings.deletePost, tint = Color.White)
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.42f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = strings.cancel,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = strings.cancel, tint = Color.White)
                     }
                 }
 
@@ -603,21 +697,53 @@ fun StoryViewerDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StoryBottomAction(
+                            label = if (currentStory.viewersCount > 0) "Activity (${currentStory.viewersCount})" else "Activity",
+                            onClick = {
                                 onLoadViewers(currentStory.id)
                                 showViewersDialog = true
                             }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Outlined.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Seen by ${currentStory.viewersCount} · Tap for responses",
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                        ) {
+                            Icon(Icons.Outlined.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                        }
+                        StoryBottomAction(
+                            label = "Share to",
+                            onClick = { shareStory(toWhatsApp = false) }
+                        ) {
+                            Icon(Icons.Outlined.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                        }
+                        StoryBottomAction(
+                            label = "WhatsApp",
+                            onClick = { shareStory(toWhatsApp = true) }
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_whatsapp),
+                                contentDescription = null,
+                                tint = Color.Unspecified,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        StoryBottomAction(
+                            label = "Highlight",
+                            onClick = { showHighlightDialog = true }
+                        ) {
+                            Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                        }
+                        StoryBottomAction(
+                            label = "More",
+                            onClick = { showMoreSheet = true }
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_more_vert_dots),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 } else {
                     Row(
@@ -670,6 +796,224 @@ fun StoryViewerDialog(
                     }
                 }
             }
+
+            if (showMoreSheet) {
+                ModalBottomSheet(
+                    onDismissRequest = { showMoreSheet = false },
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .padding(bottom = 22.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            StorySheetTile(
+                                label = "Save",
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    showMoreSheet = false
+                                    saveStory()
+                                }
+                            ) {
+                                Icon(Icons.Outlined.Download, contentDescription = "Save", modifier = Modifier.size(22.dp))
+                            }
+                            StorySheetTile(
+                                label = "Share",
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    showMoreSheet = false
+                                    shareStory(toWhatsApp = false)
+                                }
+                            ) {
+                                Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Share", modifier = Modifier.size(22.dp))
+                            }
+                            if (isOwner) {
+                                StorySheetTile(
+                                    label = "Highlight",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        showMoreSheet = false
+                                        showHighlightDialog = true
+                                    }
+                                ) {
+                                    Icon(Icons.Outlined.StarBorder, contentDescription = "Highlight", modifier = Modifier.size(22.dp))
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            showMoreSheet = false
+                                            shareStory(toWhatsApp = true)
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_whatsapp),
+                                        contentDescription = null,
+                                        tint = Color.Unspecified,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text("Share to WhatsApp", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            val link = resolveUrl(currentStory.videoUrl.ifBlank { currentStory.imageUrl })
+                                            clipboard.setText(AnnotatedString(link))
+                                            Toast.makeText(context, "Story link copied", Toast.LENGTH_SHORT).show()
+                                            showMoreSheet = false
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Text("Copy Story Link", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                }
+                                if (isOwner) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                showMoreSheet = false
+                                                onDelete(currentStory.id)
+                                                if (stories.size <= 1) onDismiss()
+                                                else if (safeIndex >= stories.lastIndex) index = (safeIndex - 1).coerceAtLeast(0)
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.DeleteOutline,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = strings.deletePost,
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun StoryBottomAction(
+    label: String,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        icon()
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun StorySheetTile(
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        modifier = modifier.clickable { onClick() }
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            icon()
+            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+private suspend fun saveStoryMediaToDevice(
+    context: Context,
+    mediaUrl: String,
+    isVideo: Boolean
+): Boolean = withContext(Dispatchers.IO) {
+    runCatching {
+        val bytes: ByteArray = if (mediaUrl.startsWith("data:") && mediaUrl.contains("base64,")) {
+            Base64.decode(mediaUrl.substringAfter("base64,"), Base64.DEFAULT)
+        } else {
+            URL(mediaUrl).openStream().use { it.readBytes() }
+        }
+        val ext = if (isVideo) "mp4" else "webp"
+        val mime = if (isVideo) "video/mp4" else "image/webp"
+        val fileName = "picxora_story_${System.currentTimeMillis()}.$ext"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = if (isVideo) {
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            } else {
+                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            }
+            val relPath = if (isVideo) {
+                Environment.DIRECTORY_MOVIES + "/Picxora"
+            } else {
+                Environment.DIRECTORY_PICTURES + "/Picxora"
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+            }
+            val uri = context.contentResolver.insert(collection, values)
+                ?: error("MediaStore insert failed")
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: error("Output stream failed")
+        } else {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+            File(dir, fileName).writeBytes(bytes)
+        }
+        true
+    }.getOrDefault(false)
 }

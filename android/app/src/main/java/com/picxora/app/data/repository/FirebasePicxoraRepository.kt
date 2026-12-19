@@ -225,7 +225,7 @@ class FirebasePicxoraRepository(
             musicTitle = doc.getString("musicTitle").orEmpty(),
             musicArtist = doc.getString("musicArtist").orEmpty(),
             musicUrl = doc.getString("musicUrl").orEmpty(),
-            isReel = doc.getBoolean("isReel") ?: false,
+            isReel = doc.getBoolean("isReel") ?: (doc.reference.parent.id == "reels"),
             audience = doc.getString("audience") ?: "everyone",
             videoUrl = videoUrl,
             thumbnailUrl = thumbUrl,
@@ -249,8 +249,20 @@ class FirebasePicxoraRepository(
         return (subIds + docIds).toSet() + myUid
     }
 
+    private suspend fun loadAuthorBadgeMap(uids: Collection<String>): Map<String, Pair<Boolean, String>> {
+        val result = mutableMapOf<String, Pair<Boolean, String>>()
+        for (uid in uids.filter { it.isNotBlank() }.distinct()) {
+            val userDoc = runCatching { db().collection("users").document(uid).get().await() }.getOrNull()
+            if (userDoc != null && userDoc.exists()) {
+                result[uid] = (userDoc.getBoolean("isVerified") ?: false) to userDoc.getString("verifiedTier").orEmpty()
+            }
+        }
+        return result
+    }
+
     private suspend fun hydratePosts(docs: List<DocumentSnapshot>, myUid: String): List<PostDto> {
         val savedMap = mySavedMap(myUid)
+        val badgeMap = loadAuthorBadgeMap(docs.mapNotNull { it.getString("authorId") })
         return docs.map { doc ->
             val likesSnap = runCatching { doc.reference.collection("likes").get().await().documents }.getOrDefault(emptyList())
             val commentsSnap = runCatching { doc.reference.collection("comments").get().await().documents }.getOrNull()
@@ -258,7 +270,7 @@ class FirebasePicxoraRepository(
             val storedLikes = (doc.getLong("likeCount") ?: 0L).toInt()
             val likesCount = maxOf(likesSnap.size, storedLikes, stringList(doc, "likedBy").size)
             val commentsCount = commentsSnap?.size ?: (doc.getLong("commentsCount") ?: 0L).toInt()
-            docToPost(
+            val basePost = docToPost(
                 doc = doc,
                 myUid = myUid,
                 likedOverride = likedByMe,
@@ -266,6 +278,17 @@ class FirebasePicxoraRepository(
                 commentsCountOverride = commentsCount,
                 savedCollectionOverride = savedMap[doc.id]
             )
+            val badge = badgeMap[basePost.author.id]
+            if (badge != null) {
+                basePost.copy(
+                    author = basePost.author.copy(
+                        isVerified = badge.first,
+                        verifiedTier = badge.second
+                    )
+                )
+            } else {
+                basePost
+            }
         }
     }
 
@@ -402,18 +425,26 @@ class FirebasePicxoraRepository(
         val blocked = helper.blockedIdsFor(myUid)
         val followingSet = myFollowingSet(myUid)
 
-        val docs = db().collection("posts").get().await()
+        val postsReels = db().collection("posts").get().await()
             .documents
             .filter { d ->
+                d.getBoolean("isReel") == true &&
+                    d.getBoolean("isArchived") != true &&
+                    !blocked.contains(d.getString("authorId")) &&
+                    (scope != "following" || followingSet.contains(d.getString("authorId")))
+            }
+        val legacyReels = runCatching {
+            db().collection("reels").get().await().documents.filter { d ->
                 d.getBoolean("isArchived") != true &&
                     !blocked.contains(d.getString("authorId")) &&
                     (scope != "following" || followingSet.contains(d.getString("authorId")))
             }
-            .sortedWith(
-                compareByDescending<DocumentSnapshot> { it.getBoolean("isReel") == true }
-                    .thenByDescending { it.getLong("createdAtMillis") ?: 0L }
-            )
-        return FeedResponse(posts = hydratePosts(docs.take(40), myUid))
+        }.getOrDefault(emptyList())
+
+        val combined = (postsReels + legacyReels)
+            .distinctBy { it.id }
+            .sortedByDescending { it.getLong("createdAtMillis") ?: 0L }
+        return FeedResponse(posts = hydratePosts(combined.take(40), myUid))
     }
 
     override suspend fun getExplore(query: String): FeedResponse {
@@ -872,8 +903,10 @@ class FirebasePicxoraRepository(
             grouped.getOrPut(uid) { mutableListOf() }.add(doc)
         }
 
+        val badgeMap = loadAuthorBadgeMap(grouped.keys)
         val groups = grouped.entries.sortedBy { if (it.key == myUid) 0 else 1 }.map { (uid, list) ->
             val first = list.first()
+            val badge = badgeMap[uid]
             val stories = list.map { d ->
                 val viewsDocs = runCatching { d.reference.collection("views").get().await().documents }.getOrDefault(emptyList())
                 val viewedByLegacy = stringList(d, "viewedBy")
@@ -924,7 +957,9 @@ class FirebasePicxoraRepository(
                     id = uid,
                     username = first.getString("authorUsername").orEmpty().ifBlank { first.getString("authorName").orEmpty() },
                     fullName = first.getString("authorFullName").orEmpty().ifBlank { first.getString("authorName").orEmpty() },
-                    avatarUrl = first.getString("authorAvatarUrl").orEmpty().ifBlank { first.getString("authorPhoto").orEmpty() }
+                    avatarUrl = first.getString("authorAvatarUrl").orEmpty().ifBlank { first.getString("authorPhoto").orEmpty() },
+                    isVerified = badge?.first ?: (first.getBoolean("authorIsVerified") ?: false),
+                    verifiedTier = badge?.second ?: first.getString("authorVerifiedTier").orEmpty()
                 ),
                 isOwn = uid == myUid,
                 hasUnseen = stories.any { !it.isViewed },
@@ -951,6 +986,8 @@ class FirebasePicxoraRepository(
         val username = userDoc.getString("username") ?: sessionManager.currentUser.value?.username.orEmpty()
         val fullName = userDoc.getString("fullName") ?: sessionManager.currentUser.value?.fullName.orEmpty()
         val avatarUrl = userDoc.getString("avatarUrl") ?: sessionManager.currentUser.value?.avatarUrl.orEmpty()
+        val isVerified = userDoc.getBoolean("isVerified") ?: false
+        val verifiedTier = userDoc.getString("verifiedTier").orEmpty()
         val closeFriends = stringList(userDoc, "closeFriendsUids")
 
         val isVideo = ImageCompressor.isVideoUri(context, imageUri)
@@ -984,6 +1021,8 @@ class FirebasePicxoraRepository(
             "authorFullName" to fullName,
             "authorPhoto" to avatarUrl,
             "authorAvatarUrl" to avatarUrl,
+            "authorIsVerified" to isVerified,
+            "authorVerifiedTier" to verifiedTier,
             "imageUrl" to imageUrl,
             "imageData" to (if (isVideo) "" else imageUrl),
             "videoUrl" to videoUrl,
