@@ -1,5 +1,7 @@
 package com.picxora.app.ui.screens
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,6 +27,8 @@ import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,12 +39,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.picxora.app.R
 import com.picxora.app.data.local.ImageCompressor
 import com.picxora.app.data.model.PostDto
 import com.picxora.app.i18n.LocalStrings
@@ -54,7 +63,7 @@ import com.picxora.app.ui.theme.InstaPink
 import com.picxora.app.viewmodel.FeedUiState
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ReelsScreen(
     uiState: FeedUiState,
@@ -73,11 +82,110 @@ fun ReelsScreen(
     onShareClick: ((PostDto) -> Unit)? = null
 ) {
     val strings = LocalStrings.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val reels = uiState.reelsPosts
     var reelsScope by remember { mutableStateOf("discover") }
+    var optionsTargetPost by remember { mutableStateOf<PostDto?>(null) }
 
     LaunchedEffect(reelsScope) {
         onRefreshWithScope(reelsScope)
+    }
+
+    optionsTargetPost?.let { target ->
+        ModalBottomSheet(
+            onDismissRequest = { optionsTargetPost = null },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(bottom = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Reel Options",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onBookmarkToggle(target)
+                            optionsTargetPost = null
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (target.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = null,
+                            tint = if (target.isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (target.isBookmarked) "Remove from Saved" else "Save Reel",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val link = resolveUrl(target.videoUrl.ifBlank { target.imageUrl })
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "Watch @${target.author.username}'s Reel on Picxora: $link")
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share Reel"))
+                            optionsTargetPost = null
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Outlined.Share, contentDescription = null)
+                        Text("Share via Apps", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val link = resolveUrl(target.videoUrl.ifBlank { target.imageUrl })
+                            clipboard.setText(AnnotatedString(link))
+                            Toast.makeText(context, "Reel link copied", Toast.LENGTH_SHORT).show()
+                            optionsTargetPost = null
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Outlined.Link, contentDescription = null)
+                        Text("Copy Link", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+        }
     }
 
     if (uiState.commentsState.post != null) {
@@ -275,7 +383,7 @@ fun ReelsScreen(
                             }
                         }
 
-                        // Right-side Reels actions column
+                        // Right-side Reels actions column: Like, Comment, Share, Three-Dot Menu
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
@@ -284,24 +392,7 @@ fun ReelsScreen(
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                if (onShareClick != null) {
                                 IconButton(
-                                    onClick = { onShareClick(post) },
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.35f))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.Send,
-                                        contentDescription = "Share",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-
-                            IconButton(
                                     onClick = { onLikeToggle(post) },
                                     modifier = Modifier
                                         .size(46.dp)
@@ -310,7 +401,7 @@ fun ReelsScreen(
                                 ) {
                                     Icon(
                                         imageVector = if (post.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                        contentDescription = null,
+                                        contentDescription = "Like",
                                         tint = if (post.isLiked) Color(0xFFFF4D8D) else Color.White,
                                         modifier = Modifier.size(26.dp)
                                     )
@@ -327,24 +418,7 @@ fun ReelsScreen(
                             }
 
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                if (onShareClick != null) {
                                 IconButton(
-                                    onClick = { onShareClick(post) },
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.35f))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.Send,
-                                        contentDescription = "Share",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-
-                            IconButton(
                                     onClick = { onOpenComments(post) },
                                     modifier = Modifier
                                         .size(46.dp)
@@ -367,35 +441,44 @@ fun ReelsScreen(
                                 )
                             }
 
-                            if (onShareClick != null) {
-                                IconButton(
-                                    onClick = { onShareClick(post) },
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.35f))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.Send,
-                                        contentDescription = "Share",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-
                             IconButton(
-                                onClick = { onBookmarkToggle(post) },
+                                onClick = {
+                                    if (onShareClick != null) {
+                                        onShareClick(post)
+                                    } else {
+                                        val link = resolveUrl(post.videoUrl.ifBlank { post.imageUrl })
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, "Watch @${post.author.username}'s Reel on Picxora: $link")
+                                        }
+                                        context.startActivity(Intent.createChooser(sendIntent, "Share Reel"))
+                                    }
+                                },
                                 modifier = Modifier
                                     .size(46.dp)
                                     .clip(CircleShape)
                                     .background(Color.Black.copy(alpha = 0.35f))
                             ) {
                                 Icon(
-                                    imageVector = if (post.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                    contentDescription = null,
-                                    tint = if (post.isBookmarked) MaterialTheme.colorScheme.secondary else Color.White,
-                                    modifier = Modifier.size(24.dp)
+                                    imageVector = Icons.AutoMirrored.Outlined.Send,
+                                    contentDescription = "Share",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { optionsTargetPost = post },
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.35f))
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_more_vert_dots),
+                                    contentDescription = "More",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
