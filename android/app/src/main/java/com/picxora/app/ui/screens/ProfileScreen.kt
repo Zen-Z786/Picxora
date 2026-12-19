@@ -243,7 +243,7 @@ fun ProfileScreen(
                     id = item.id.ifBlank { "${hl.id}_$idx" },
                     imageUrl = item.imageUrl,
                     caption = item.caption.ifBlank { hl.title },
-                    createdAt = item.createdAt,
+                    createdAt = item.savedAt,
                     expiresAt = "",
                     isViewed = false,
                     audience = "everyone",
@@ -747,12 +747,12 @@ fun ProfileScreen(
                         Tab(
                             selected = modal.isFollowersTab,
                             onClick = { if (!modal.isFollowersTab) onOpenFollowers() },
-                            text = { Text(strings.followersLabel) }
+                            text = { Text(strings.followers) }
                         )
                         Tab(
                             selected = !modal.isFollowersTab,
                             onClick = { if (modal.isFollowersTab) onOpenFollowing() },
-                            text = { Text(strings.followingLabel) }
+                            text = { Text(strings.following) }
                         )
                     }
 
@@ -842,7 +842,7 @@ fun ProfileScreen(
                                                 shape = RoundedCornerShape(10.dp),
                                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                             ) {
-                                                Text(if (isBusy) "..." else strings.followingLabel)
+                                                Text(if (isBusy) "..." else strings.following)
                                             }
                                         } else {
                                             Button(
@@ -851,7 +851,7 @@ fun ProfileScreen(
                                                 shape = RoundedCornerShape(10.dp),
                                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
                                             ) {
-                                                Text(if (isBusy) "..." else strings.followBtn)
+                                                Text(if (isBusy) "..." else strings.follow)
                                             }
                                         }
                                     }
