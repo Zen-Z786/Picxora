@@ -106,6 +106,7 @@ fun ProfileScreen(
     var previewPost by remember { mutableStateOf<PostDto?>(null) }
     var activeHighlight by remember { mutableStateOf<HighlightDto?>(null) }
     var showMenuSheet by remember { mutableStateOf(false) }
+    var showOtherMenuSheet by remember { mutableStateOf(false) }
     var showArchiveDialog by remember { mutableStateOf(false) }
     var showInsightsDialog by remember { mutableStateOf(false) }
     var showQrDialog by remember { mutableStateOf(false) }
@@ -448,6 +449,114 @@ fun ProfileScreen(
         }
     }
 
+    if (showOtherMenuSheet && user != null && !user.isOwnProfile) {
+        val isCf = myCloseFriendsUids.contains(user.id)
+        val isFav = myFavoriteUids.contains(user.id)
+        ModalBottomSheet(
+            onDismissRequest = { showOtherMenuSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "@${user.username}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            showOtherMenuSheet = false
+                            onToggleCloseFriend(user.id)
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isCf) Icons.Default.CheckCircle else Icons.Default.Add,
+                            contentDescription = null,
+                            tint = if (isCf) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isCf) "Close Friend ✓ (Tap to remove)" else "Add to Close Friends",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            showOtherMenuSheet = false
+                            onToggleFavoriteUser(user.id)
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isFav) Icons.Default.Star else Icons.Outlined.StarBorder,
+                            contentDescription = null,
+                            tint = if (isFav) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isFav) "Favorite ★ (Tap to remove)" else "Add to Favorites",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            showOtherMenuSheet = false
+                            onToggleBlockUser()
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Block,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            text = if (user.isBlockedByMe) "Unblock @${user.username}" else "Block @${user.username}",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     if (showQrDialog && user != null) {
         var linkCopied by remember { mutableStateOf(false) }
         val profileUrl = "https://picxora-app.web.app/@${user.username}"
@@ -682,6 +791,14 @@ fun ProfileScreen(
                             modifier = Modifier.size(24.dp)
                         )
                     }
+                } else if (user != null) {
+                    IconButton(onClick = { showOtherMenuSheet = true }) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_more_vert_dots),
+                            contentDescription = "User Options",
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
         )
@@ -823,8 +940,6 @@ fun ProfileScreen(
                                     }
                                 }
                             } else {
-                                val isCf = myCloseFriendsUids.contains(user.id)
-                                val isFav = myFavoriteUids.contains(user.id)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -860,39 +975,6 @@ fun ProfileScreen(
                                             .height(48.dp)
                                     ) {
                                         Text(strings.messageBtn)
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    item {
-                                        FilterChip(
-                                            selected = isCf,
-                                            onClick = { onToggleCloseFriend(user.id) },
-                                            label = { Text(if (isCf) "Close Friend ✓" else "+ Close Friend") }
-                                        )
-                                    }
-                                    item {
-                                        FilterChip(
-                                            selected = isFav,
-                                            onClick = { onToggleFavoriteUser(user.id) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    if (isFav) Icons.Default.Star else Icons.Outlined.StarBorder,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            },
-                                            label = { Text("Favorite") }
-                                        )
-                                    }
-                                    item {
-                                        AssistChip(
-                                            onClick = onToggleBlockUser,
-                                            leadingIcon = {
-                                                Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            },
-                                            label = { Text(if (user.isBlockedByMe) "Unblock" else "Block") }
-                                        )
                                     }
                                 }
                             }
