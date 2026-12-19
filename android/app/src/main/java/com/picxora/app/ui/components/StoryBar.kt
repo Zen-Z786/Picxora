@@ -66,6 +66,7 @@ import com.picxora.app.media.MediaCacheManager
 import com.picxora.app.ui.theme.InstaPink
 import com.picxora.app.ui.theme.PicxoraBrandGradient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -292,18 +293,22 @@ fun StoryViewerDialog(
     onLoadViewers: (String) -> Unit = {},
     onInteract: (storyId: String, reaction: String, voteIdx: Int?, questionReply: String, sliderValue: Int?) -> Unit = { _, _, _, _, _ -> },
     onReplyDm: (partnerId: String, replyText: String) -> Unit = { _, _ -> },
-    onAddToHighlight: (title: String, story: StoryDto) -> Unit = { _, _ -> }
+    onAddToHighlight: (title: String, story: StoryDto) -> Unit = { _, _ -> },
+    onNextGroup: (() -> Unit)? = null,
+    onPreviousGroup: (() -> Unit)? = null
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
-    var index by remember(group.author.id) { mutableIntStateOf(0) }
     val stories = group.stories
     if (stories.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
         return
+    }
+    var index by remember(group.author.id) {
+        mutableIntStateOf(stories.indexOfFirst { !it.isViewed }.takeIf { it >= 0 } ?: 0)
     }
     val safeIndex = index.coerceIn(0, stories.lastIndex)
     val currentStory = stories[safeIndex]
@@ -312,10 +317,60 @@ fun StoryViewerDialog(
     var showViewersDialog by remember { mutableStateOf(false) }
     var showHighlightDialog by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
+    var isHolding by remember { mutableStateOf(false) }
     var replyDraft by remember(currentStory.id) { mutableStateOf("") }
     var votedIdx by remember(currentStory.id) { mutableStateOf<Int?>(null) }
     var questionAnswer by remember(currentStory.id) { mutableStateOf("") }
     var sliderVal by remember(currentStory.id) { mutableFloatStateOf(0.5f) }
+    var activeProgress by remember(currentStory.id) { mutableFloatStateOf(0f) }
+    var photoReady by remember(currentStory.id) { mutableStateOf(false) }
+
+    val isPaused = isHolding || showViewersDialog || showHighlightDialog || showMoreSheet ||
+        replyDraft.isNotBlank() || questionAnswer.isNotBlank()
+
+    fun advanceStoryOrGroup() {
+        if (safeIndex < stories.lastIndex) {
+            index = safeIndex + 1
+        } else if (onNextGroup != null) {
+            onNextGroup()
+        } else {
+            onDismiss()
+        }
+    }
+
+    fun previousStoryOrGroup() {
+        if (safeIndex > 0) {
+            index = safeIndex - 1
+        } else if (onPreviousGroup != null) {
+            onPreviousGroup()
+        } else {
+            activeProgress = 0f
+        }
+    }
+
+    val currentIsPaused by rememberUpdatedState(isPaused)
+    val currentAdvance by rememberUpdatedState(::advanceStoryOrGroup)
+
+    // For photo stories: advance progress bar over 6 seconds once image loads (with 1.2s fallback if slow)
+    LaunchedEffect(currentStory.id, currentStory.isVideo) {
+        if (currentStory.isVideo) return@LaunchedEffect
+        activeProgress = 0f
+        var waitMs = 0L
+        while (!photoReady && waitMs < 1200L) {
+            delay(40L)
+            waitMs += 40L
+        }
+        val photoDurationMs = 6_000L
+        var elapsedMs = 0L
+        while (elapsedMs < photoDurationMs) {
+            delay(40L)
+            if (!currentIsPaused) {
+                elapsedMs += 40L
+                activeProgress = (elapsedMs.toFloat() / photoDurationMs).coerceIn(0f, 1f)
+            }
+        }
+        currentAdvance()
+    }
 
     LaunchedEffect(currentStory.id) {
         onViewed(currentStory.id)
@@ -450,24 +505,40 @@ fun StoryViewerDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
-                .pointerInput(safeIndex, stories.size) {
-                    detectTapGestures { offset ->
-                        if (offset.x < size.width * 0.35f) {
-                            if (safeIndex > 0) index = safeIndex - 1
-                        } else {
-                            if (safeIndex < stories.lastIndex) index = safeIndex + 1
-                            else onDismiss()
+                .pointerInput(safeIndex, stories.size, group.author.id) {
+                    detectTapGestures(
+                        onPress = {
+                            isHolding = true
+                            try {
+                                awaitRelease()
+                            } finally {
+                                isHolding = false
+                            }
+                        },
+                        onTap = { offset ->
+                            if (offset.x < size.width * 0.35f) {
+                                previousStoryOrGroup()
+                            } else {
+                                advanceStoryOrGroup()
+                            }
                         }
-                    }
+                    )
                 }
         ) {
             if (currentStory.isVideo) {
                 PicxoraVideoPlayer(
                     videoSource = resolveUrl(currentStory.videoUrl),
                     posterSource = resolveUrl(currentStory.thumbnailUrl.ifBlank { currentStory.imageUrl }),
-                    isPlaying = true,
+                    isPlaying = !isPaused,
                     muted = false,
                     cropFill = false,
+                    repeat = false,
+                    onProgress = { posMs, durMs, _ ->
+                        if (durMs > 0L) {
+                            activeProgress = (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
+                        }
+                    },
+                    onCompleted = { advanceStoryOrGroup() },
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -475,6 +546,8 @@ fun StoryViewerDialog(
                     model = ImageCompressor.toCoilModel(resolveUrl(currentStory.imageUrl)),
                     contentDescription = currentStory.caption,
                     contentScale = ContentScale.Fit,
+                    onSuccess = { photoReady = true },
+                    onError = { photoReady = true },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -490,15 +563,27 @@ fun StoryViewerDialog(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     stories.forEachIndexed { idx, _ ->
+                        val segmentFill = when {
+                            idx < safeIndex -> 1f
+                            idx == safeIndex -> activeProgress.coerceIn(0f, 1f)
+                            else -> 0f
+                        }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(3.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(
-                                    if (idx <= safeIndex) Color.White else Color.White.copy(alpha = 0.35f)
+                                .background(Color.White.copy(alpha = 0.35f))
+                        ) {
+                            if (segmentFill > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(segmentFill)
+                                        .background(Color.White)
                                 )
-                        )
+                            }
+                        }
                     }
                 }
 

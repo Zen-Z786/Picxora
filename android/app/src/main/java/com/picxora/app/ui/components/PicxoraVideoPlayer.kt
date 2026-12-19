@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +29,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.picxora.app.data.local.ImageCompressor
 import com.picxora.app.media.MediaCacheManager
+import kotlinx.coroutines.delay
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -37,11 +39,17 @@ fun PicxoraVideoPlayer(
     isPlaying: Boolean = true,
     muted: Boolean = false,
     cropFill: Boolean = true,
+    repeat: Boolean = true,
+    onProgress: (positionMs: Long, durationMs: Long, isPlayingNow: Boolean) -> Unit = { _, _, _ -> },
+    onCompleted: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var firstFrameRendered by remember(videoSource) { mutableStateOf(false) }
     var isBuffering by remember(videoSource) { mutableStateOf(true) }
+    var completedFired by remember(videoSource) { mutableStateOf(false) }
+    val currentOnProgress by rememberUpdatedState(onProgress)
+    val currentOnCompleted by rememberUpdatedState(onCompleted)
 
     val exoPlayer = remember(videoSource) {
         ExoPlayer.Builder(context)
@@ -50,14 +58,31 @@ fun PicxoraVideoPlayer(
             .build()
             .apply {
                 setMediaItem(MediaItem.fromUri(videoSource))
-                repeatMode = Player.REPEAT_MODE_ONE
+                repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                 prepare()
             }
+    }
+
+    LaunchedEffect(exoPlayer, repeat) {
+        exoPlayer.repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
     LaunchedEffect(exoPlayer, isPlaying, muted) {
         exoPlayer.playWhenReady = isPlaying
         exoPlayer.volume = if (muted) 0f else 1f
+    }
+
+    LaunchedEffect(exoPlayer, videoSource) {
+        while (true) {
+            val dur = exoPlayer.duration
+            val pos = exoPlayer.currentPosition
+            if (dur > 0L) {
+                currentOnProgress(pos, dur, exoPlayer.isPlaying)
+            } else {
+                currentOnProgress(0L, 0L, false)
+            }
+            delay(40L)
+        }
     }
 
     DisposableEffect(exoPlayer) {
@@ -71,6 +96,12 @@ fun PicxoraVideoPlayer(
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     isBuffering = false
+                }
+                if (playbackState == Player.STATE_ENDED && !repeat && !completedFired) {
+                    completedFired = true
+                    val dur = exoPlayer.duration.coerceAtLeast(1L)
+                    currentOnProgress(dur, dur, false)
+                    currentOnCompleted()
                 }
             }
         }

@@ -115,11 +115,19 @@ fun FeedScreen(
         }
     }
 
+    // Match visual StoryBar order: own group first, then others
+    val orderedStoryGroups = remember(uiState.storyGroups) {
+        val own = uiState.storyGroups.filter { it.isOwn }
+        val others = uiState.storyGroups.filterNot { it.isOwn }
+        own + others
+    }
+
     // Keep open story group synced when stories list refreshes (e.g. after delete)
     val syncedActiveGroup = activeStoryGroup?.let { open ->
-        uiState.storyGroups.firstOrNull { it.author.id == open.author.id }
+        orderedStoryGroups.firstOrNull { it.author.id == open.author.id }
     }
     if (syncedActiveGroup != null) {
+        val currentGroupIdx = orderedStoryGroups.indexOfFirst { it.author.id == syncedActiveGroup.author.id }
         StoryViewerDialog(
             group = syncedActiveGroup,
             currentUserId = currentUserId,
@@ -132,7 +140,16 @@ fun FeedScreen(
             onLoadViewers = onOpenStoryViewers,
             onInteract = onInteractStory,
             onReplyDm = onReplyStoryDm,
-            onAddToHighlight = onAddToHighlight
+            onAddToHighlight = onAddToHighlight,
+            onNextGroup = {
+                val nextGroup = orderedStoryGroups.getOrNull(currentGroupIdx + 1)
+                activeStoryGroup = nextGroup
+            },
+            onPreviousGroup = {
+                if (currentGroupIdx > 0) {
+                    activeStoryGroup = orderedStoryGroups[currentGroupIdx - 1]
+                }
+            }
         )
     }
 
