@@ -107,6 +107,7 @@ interface PicxoraRepository {
     suspend fun createHighlight(title: String, item: HighlightItemDto): HighlightDto? = null
     suspend fun createHighlightFromUri(title: String, imageUri: Uri, caption: String = ""): HighlightDto? = null
     suspend fun deleteHighlight(highlightId: String) {}
+    suspend fun getMyStoryArchive(): List<StoryDto> = emptyList()
 
     suspend fun updateProfileExtended(
         fullName: String,
@@ -116,7 +117,8 @@ interface PicxoraRepository {
         gender: String,
         isPrivate: Boolean,
         preferredLang: String,
-        avatarUri: Uri?
+        avatarUri: Uri?,
+        username: String = ""
     ): MeResponse = updateProfile(fullName, bio, preferredLang, avatarUri)
     suspend fun requestVerification(tier: String, note: String) {}
     suspend fun deactivateAccount(reason: String) {}

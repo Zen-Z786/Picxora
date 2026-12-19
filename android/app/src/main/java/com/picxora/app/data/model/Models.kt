@@ -25,7 +25,8 @@ data class UserDto(
     val closeFriendsUids: List<String> = emptyList(),
     val favoriteUids: List<String> = emptyList(),
     val followRequestPending: Boolean = false,
-    val isBlockedByMe: Boolean = false
+    val isBlockedByMe: Boolean = false,
+    val lastUsernameChangeAtMillis: Long = 0L
 )
 
 data class AuthorDto(
@@ -346,7 +347,11 @@ data class HighlightItemDto(
     val id: String,
     val imageUrl: String,
     val caption: String = "",
-    val savedAt: String = ""
+    val savedAt: String = "",
+    val videoUrl: String = "",
+    val thumbnailUrl: String = "",
+    val mediaType: String = "image",
+    val musicTitle: String = ""
 )
 
 data class HighlightDto(
@@ -387,12 +392,37 @@ data class LiveStreamDto(
     val startedAtMillis: Long = 0L
 )
 
+data class ContentInsightItemDto(
+    val id: String = "",
+    val type: String = "post",
+    val thumbUrl: String = "",
+    val caption: String = "",
+    val createdAt: String = "",
+    val createdAtMillis: Long = 0L,
+    val viewsCount: Int = 0,
+    val likesCount: Int = 0,
+    val commentsCount: Int = 0,
+    val sharesCount: Int = 0,
+    val followsCount: Int = 0
+) {
+    val interactionsCount: Int get() = likesCount + commentsCount + sharesCount
+}
+
 data class InsightsSummaryDto(
     val postsCount: Int = 0,
     val reelsCount: Int = 0,
+    val storiesCount: Int = 0,
     val followersCount: Int = 0,
+    val newFollowers1d: Int = 0,
+    val newFollowers30d: Int = 0,
     val totalLikes: Int = 0,
     val totalComments: Int = 0,
+    val totalShares: Int = 0,
+    val totalViews: Int = 0,
+    val reelViews: Int = 0,
+    val postViews: Int = 0,
+    val storyViews: Int = 0,
     val estimatedReach: Int = 0,
-    val closeFriendsCount: Int = 0
+    val closeFriendsCount: Int = 0,
+    val contentItems: List<ContentInsightItemDto> = emptyList()
 )

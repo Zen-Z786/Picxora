@@ -240,8 +240,12 @@ class FeedViewModel(application: Application) : AndroidViewModel(application) {
                     title = title,
                     item = HighlightItemDto(
                         id = story.id,
-                        imageUrl = story.imageUrl,
-                        caption = story.caption
+                        imageUrl = story.thumbnailUrl.ifBlank { story.imageUrl },
+                        caption = story.caption,
+                        videoUrl = story.videoUrl,
+                        thumbnailUrl = story.thumbnailUrl.ifBlank { story.imageUrl },
+                        mediaType = story.mediaType,
+                        musicTitle = story.musicTitle
                     )
                 )
             }.onSuccess {

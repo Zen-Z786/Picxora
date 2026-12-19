@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Archive
@@ -53,17 +54,25 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.picxora.app.R
 import com.picxora.app.data.local.AppLanguage
 import com.picxora.app.data.local.ImageCompressor
+import com.picxora.app.data.model.AuthorDto
 import com.picxora.app.data.model.HighlightDto
 import com.picxora.app.data.model.PostDto
+import com.picxora.app.data.model.StoryDto
+import com.picxora.app.data.model.StoryGroupDto
 import com.picxora.app.i18n.LocalStrings
+import com.picxora.app.ui.components.InsightsDashboardDialog
 import com.picxora.app.ui.components.PicxoraGradientButton
 import com.picxora.app.ui.components.PicxoraVideoPlayer
+import com.picxora.app.ui.components.StoryViewerDialog
 import com.picxora.app.ui.components.UserAvatar
 import com.picxora.app.ui.components.VerifiedBadge
+import com.picxora.app.ui.components.ZoomableImageViewerDialog
 import com.picxora.app.viewmodel.ProfileUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,7 +105,10 @@ fun ProfileScreen(
     onUnarchivePost: (PostDto) -> Unit = {},
     onLoadInsights: () -> Unit = {},
     onDeleteHighlight: (String) -> Unit = {},
-    onCreateHighlight: (title: String, imageUrl: String, caption: String, photoUri: Uri?, onDone: () -> Unit) -> Unit = { _, _, _, _, onDone -> onDone() }
+    onCreateHighlight: (title: String, imageUrl: String, caption: String, photoUri: Uri?, onDone: () -> Unit) -> Unit = { _, _, _, _, onDone -> onDone() },
+    currentUserId: String = "",
+    onToggleConnectionFollow: (String) -> Unit = {},
+    onCreateHighlightFromStory: (title: String, story: StoryDto, onDone: () -> Unit) -> Unit = { _, _, onDone -> onDone() }
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -104,6 +116,7 @@ fun ProfileScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedSavedCollection by remember { mutableStateOf("All") }
     var previewPost by remember { mutableStateOf<PostDto?>(null) }
+    var zoomGridImageUrl by remember { mutableStateOf<String?>(null) }
     var activeHighlight by remember { mutableStateOf<HighlightDto?>(null) }
     var showMenuSheet by remember { mutableStateOf(false) }
     var showOtherMenuSheet by remember { mutableStateOf(false) }
@@ -116,34 +129,8 @@ fun ProfileScreen(
 
     if (showNewHighlightDialog && user != null) {
         var hlTitle by remember { mutableStateOf("") }
-        var selectedMediaUrl by remember {
-            mutableStateOf(
-                uiState.ownStories.firstOrNull()?.let { it.thumbnailUrl.ifBlank { it.imageUrl } }
-                    ?: uiState.posts.firstOrNull()?.gridThumbUrl.orEmpty()
-            )
-        }
-        var selectedCaption by remember { mutableStateOf("") }
-        var pickedGalleryUri by remember { mutableStateOf<Uri?>(null) }
-
-        val hlPicker = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.PickVisualMedia()
-        ) { uri ->
-            if (uri != null) {
-                pickedGalleryUri = uri
-                selectedMediaUrl = ""
-            }
-        }
-
-        val storyAndPostChoices = remember(uiState.ownStories, uiState.posts) {
-            val fromStories = uiState.ownStories.mapNotNull { st ->
-                val src = st.thumbnailUrl.ifBlank { st.imageUrl }
-                if (src.isBlank()) null else Triple(src, st.caption, "Story")
-            }
-            val fromPosts = uiState.posts.take(12).mapNotNull { p ->
-                val src = p.gridThumbUrl
-                if (src.isBlank()) null else Triple(src, p.caption, "Post")
-            }
-            fromStories + fromPosts
+        var selectedStory by remember(uiState.ownStories) {
+            mutableStateOf(uiState.ownStories.firstOrNull())
         }
 
         AlertDialog(
@@ -160,36 +147,52 @@ fun ProfileScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    if (storyAndPostChoices.isNotEmpty()) {
+                    if (uiState.ownStories.isEmpty()) {
                         Text(
-                            text = if (uiState.ownStories.isNotEmpty()) "Pick from Stories or Posts" else "Pick from Posts",
+                            text = "No stories available yet. Share a story first, and it will stay saved here even after 24 hours so you can highlight it anytime.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            text = "Pick a Story (${uiState.ownStories.size})",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(storyAndPostChoices) { (src, cap, tag) ->
-                                val isSel = pickedGalleryUri == null && selectedMediaUrl == src
+                            items(uiState.ownStories, key = { it.id }) { story ->
+                                val src = story.thumbnailUrl.ifBlank { story.imageUrl }
+                                val isVideoStory = story.mediaType == "video" || story.videoUrl.isNotBlank()
+                                val isSel = selectedStory?.id == story.id
                                 Box(
                                     modifier = Modifier
-                                        .size(64.dp)
+                                        .size(72.dp)
                                         .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
                                         .border(
                                             width = if (isSel) 2.5.dp else 1.dp,
                                             color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
                                             shape = RoundedCornerShape(10.dp)
                                         )
-                                        .clickable {
-                                            pickedGalleryUri = null
-                                            selectedMediaUrl = src
-                                            selectedCaption = cap
-                                        }
+                                        .clickable { selectedStory = story }
                                 ) {
                                     AsyncImage(
                                         model = ImageCompressor.toCoilModel(resolveUrl(src)),
-                                        contentDescription = tag,
+                                        contentDescription = story.caption,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
+                                    if (isVideoStory) {
+                                        Icon(
+                                            imageVector = Icons.Default.PlayArrow,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomStart)
+                                                .padding(4.dp)
+                                                .size(16.dp)
+                                        )
+                                    }
                                     if (isSel) {
                                         Icon(
                                             imageVector = Icons.Default.CheckCircle,
@@ -205,29 +208,16 @@ fun ProfileScreen(
                             }
                         }
                     }
-
-                    OutlinedButton(
-                        onClick = {
-                            hlPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (pickedGalleryUri != null) "Photo Selected from Gallery ✓" else "Choose Photo from Gallery")
-                    }
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = !uiState.isCreatingHighlight && (pickedGalleryUri != null || selectedMediaUrl.isNotBlank()),
+                    enabled = !uiState.isCreatingHighlight && selectedStory != null,
                     onClick = {
-                        onCreateHighlight(
+                        val chosen = selectedStory ?: return@Button
+                        onCreateHighlightFromStory(
                             hlTitle.trim().ifBlank { "Highlight" },
-                            selectedMediaUrl,
-                            selectedCaption,
-                            pickedGalleryUri
+                            chosen
                         ) {
                             showNewHighlightDialog = false
                         }
@@ -246,45 +236,52 @@ fun ProfileScreen(
     }
 
     activeHighlight?.let { hl ->
-        AlertDialog(
-            onDismissRequest = { activeHighlight = null },
-            title = { Text(hl.title, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val first = hl.items.firstOrNull()
-                    if (first != null) {
-                        AsyncImage(
-                            model = ImageCompressor.toCoilModel(resolveUrl(first.imageUrl)),
-                            contentDescription = hl.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(0.85f)
-                                .clip(RoundedCornerShape(12.dp))
-                        )
-                        if (first.caption.isNotBlank()) {
-                            Text(first.caption, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    } else {
-                        Text("No stories in this highlight yet.")
-                    }
-                }
-            },
-            dismissButton = if (user?.isOwnProfile == true) {
-                {
-                    TextButton(
-                        onClick = {
-                            onDeleteHighlight(hl.id)
-                            activeHighlight = null
-                        },
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                    ) { Text(strings.deletePost) }
-                }
-            } else null,
-            confirmButton = {
-                TextButton(onClick = { activeHighlight = null }) { Text(strings.closeBtn) }
+        val hlStories = remember(hl) {
+            hl.items.mapIndexed { idx, item ->
+                val isVid = item.mediaType == "video" || item.videoUrl.isNotBlank()
+                StoryDto(
+                    id = item.id.ifBlank { "${hl.id}_$idx" },
+                    imageUrl = item.imageUrl,
+                    caption = item.caption.ifBlank { hl.title },
+                    createdAt = item.createdAt,
+                    expiresAt = "",
+                    isViewed = false,
+                    audience = "everyone",
+                    musicTitle = item.musicTitle,
+                    videoUrl = item.videoUrl,
+                    thumbnailUrl = item.thumbnailUrl.ifBlank { item.imageUrl },
+                    mediaType = if (isVid) "video" else "image"
+                )
             }
-        )
+        }
+        if (hlStories.isNotEmpty() && user != null) {
+            val hlGroup = StoryGroupDto(
+                author = AuthorDto(
+                    id = user.id,
+                    username = user.username,
+                    fullName = user.fullName,
+                    avatarUrl = user.avatarUrl,
+                    isVerified = user.isVerified,
+                    verifiedTier = user.verifiedTier
+                ),
+                isOwn = user.isOwnProfile,
+                hasUnseen = false,
+                stories = hlStories
+            )
+            StoryViewerDialog(
+                group = hlGroup,
+                currentUserId = currentUserId.ifBlank { user.id },
+                resolveUrl = resolveUrl,
+                onViewed = {},
+                onDelete = { _ ->
+                    onDeleteHighlight(hl.id)
+                    activeHighlight = null
+                },
+                onDismiss = { activeHighlight = null }
+            )
+        } else {
+            activeHighlight = null
+        }
     }
 
     if (showArchiveDialog) {
@@ -333,25 +330,10 @@ fun ProfileScreen(
     }
 
     if (showInsightsDialog) {
-        val ins = uiState.insights
-        AlertDialog(
-            onDismissRequest = { showInsightsDialog = false },
-            title = { Text("Profile Insights", fontWeight = FontWeight.Bold) },
-            text = {
-                if (ins == null) {
-                    CircularProgressIndicator()
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Estimated Reach: ${ins.estimatedReach}", fontWeight = FontWeight.Bold)
-                        Text("Posts: ${ins.postsCount}  ·  Reels: ${ins.reelsCount}")
-                        Text("Total Likes: ${ins.totalLikes}  ·  Comments: ${ins.totalComments}")
-                        Text("Followers: ${ins.followersCount}  ·  Close Friends: ${ins.closeFriendsCount}")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showInsightsDialog = false }) { Text(strings.closeBtn) }
-            }
+        InsightsDashboardDialog(
+            insights = uiState.insights,
+            resolveUrl = resolveUrl,
+            onDismiss = { showInsightsDialog = false }
         )
     }
 
@@ -671,14 +653,34 @@ fun ProfileScreen(
                                 .aspectRatio(1f)
                         )
                     } else {
-                        AsyncImage(
-                            model = ImageCompressor.toCoilModel(resolveUrl(post.imageUrl)),
-                            contentDescription = post.caption,
-                            contentScale = ContentScale.Crop,
+                        val displayPhoto = post.mediaList.firstOrNull { it.isNotBlank() } ?: post.imageUrl
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
-                        )
+                                .clickable { zoomGridImageUrl = resolveUrl(displayPhoto) }
+                        ) {
+                            AsyncImage(
+                                model = ImageCompressor.toCoilModel(resolveUrl(displayPhoto)),
+                                contentDescription = post.caption,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.Black.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(8.dp)
+                            ) {
+                                Text(
+                                    text = "Tap to zoom",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                     }
                     if (post.caption.isNotBlank()) {
                         Text(post.caption, style = MaterialTheme.typography.bodyMedium)
@@ -693,60 +695,173 @@ fun ProfileScreen(
         )
     }
 
+    zoomGridImageUrl?.let { imgUrl ->
+        ZoomableImageViewerDialog(
+            imageUrl = imgUrl,
+            showDownload = false,
+            onDismiss = { zoomGridImageUrl = null }
+        )
+    }
+
     uiState.connectionsModal?.let { modal ->
-        AlertDialog(
+        var query by remember(modal.isFollowersTab) { mutableStateOf("") }
+        val filteredUsers = remember(modal.users, query) {
+            val q = query.trim().lowercase()
+            if (q.isEmpty()) modal.users
+            else modal.users.filter {
+                it.username.lowercase().contains(q) || it.fullName.lowercase().contains(q)
+            }
+        }
+        Dialog(
             onDismissRequest = onCloseConnections,
-            title = { Text(modal.title, fontWeight = FontWeight.Bold) },
-            confirmButton = {
-                TextButton(onClick = onCloseConnections) { Text(strings.cancel) }
-            },
-            text = {
-                if (modal.isLoading) {
-                    Box(
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background,
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                text = user?.username?.let { "@$it" } ?: modal.title,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = onCloseConnections) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            }
+                        }
+                    )
+                }
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    TabRow(selectedTabIndex = if (modal.isFollowersTab) 0 else 1) {
+                        Tab(
+                            selected = modal.isFollowersTab,
+                            onClick = { if (!modal.isFollowersTab) onOpenFollowers() },
+                            text = { Text(strings.followersLabel) }
+                        )
+                        Tab(
+                            selected = !modal.isFollowersTab,
+                            onClick = { if (modal.isFollowersTab) onOpenFollowing() },
+                            text = { Text(strings.followingLabel) }
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Search users") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(140.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                } else if (modal.users.isEmpty()) {
-                    Text(strings.noResults)
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.heightIn(max = 320.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(modal.users, key = { it.id }) { person ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onCloseConnections()
-                                        onUserClick(person.username)
-                                    },
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                UserAvatar(
-                                    imageUrl = resolveUrl(person.avatarUrl),
-                                    fallbackName = person.fullName,
-                                    size = 38.dp
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text(person.username, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        person.fullName,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
+
+                    if (modal.isLoading) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    } else if (filteredUsers.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = strings.noResults,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(filteredUsers, key = { it.id }) { person ->
+                                val isBusy = modal.togglingUserIds.contains(person.id)
+                                val isMe = currentUserId.isNotBlank() && person.id == currentUserId
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onCloseConnections()
+                                            onUserClick(person.username)
+                                        }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    UserAvatar(
+                                        imageUrl = resolveUrl(person.avatarUrl),
+                                        fallbackName = person.fullName,
+                                        size = 46.dp
                                     )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "@${person.username}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = person.fullName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (!isMe) {
+                                        Spacer(Modifier.width(8.dp))
+                                        if (person.isFollowing) {
+                                            OutlinedButton(
+                                                enabled = !isBusy,
+                                                onClick = { onToggleConnectionFollow(person.id) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(if (isBusy) "..." else strings.followingLabel)
+                                            }
+                                        } else {
+                                            Button(
+                                                enabled = !isBusy,
+                                                onClick = { onToggleConnectionFollow(person.id) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(if (isBusy) "..." else strings.followBtn)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        )
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {

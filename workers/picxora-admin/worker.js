@@ -455,8 +455,8 @@ function renderAdminHtml(origin, env) {
           + '    </div>'
           + '  </div>'
           + '  <div style="display:flex;gap:6px;flex-wrap:wrap">'
-          + '    <button class="btn btn-ghost" onclick="grantBadge(\\'' + esc(u.uid) + '\\', \\'starter_99\\', 30)">Starter 30d</button>'
-          + '    <button class="btn btn-gold" onclick="grantBadge(\\'' + esc(u.uid) + '\\', \\'creator_699\\', 365)">Creator Pro</button>'
+          + '    <button class="btn btn-ghost" onclick="grantBadge(\\'' + esc(u.uid) + '\\', \\'verified_399\\', 30)">Blue Tick ₹399 (30d)</button>'
+          + '    <button class="btn btn-gold" onclick="grantBadge(\\'' + esc(u.uid) + '\\', \\'creator_699\\', 30)">Creator PRO ₹699 (30d)</button>'
           + (u.isVerified ? '<button class="btn btn-red" onclick="revokeBadge(\\'' + esc(u.uid) + '\\')">Remove Badge</button>' : '')
           + (!isAdminSelf ? (u.isBanned
               ? '<button class="btn btn-green" onclick="unbanUser(\\'' + esc(u.uid) + '\\')">Unban</button>'
@@ -567,7 +567,7 @@ function renderAdminHtml(origin, env) {
         const isPending = st === "pending";
         const pillCls = st === "approved" ? "pill-ok" : (st === "rejected" ? "pill-ban" : "pill-warn");
         const actionHtml = isPending
-          ? '    <button class="btn btn-green" onclick="handleReq(\\'' + esc(req.id) + '\\', \\'' + esc(req.uid) + '\\', \\'approved\\', \\'' + esc(req.tierKey || "starter_99") + '\\', ' + Number(req.days || 90) + ')">Approve</button>'
+          ? '    <button class="btn btn-green" onclick="handleReq(\\'' + esc(req.id) + '\\', \\'' + esc(req.uid) + '\\', \\'approved\\', \\'' + esc(req.tierKey || "verified_399") + '\\', ' + Number(req.days || 30) + ')">Approve</button>'
             + '    <button class="btn btn-red" onclick="handleReq(\\'' + esc(req.id) + '\\', \\'' + esc(req.uid) + '\\', \\'rejected\\', \\'\\', 0)">Reject</button>'
           : (st === "approved"
               ? '<span class="pill pill-ok">Approved ✓</span>'
@@ -591,7 +591,7 @@ function renderAdminHtml(origin, env) {
         const req = cache.requests.find(x => x.id === reqId);
         if (req) req.status = status;
         if (status === "approved" && uid) {
-          await window.grantBadge(uid, tierKey || "starter_99", days || 90);
+          await window.grantBadge(uid, tierKey || "verified_399", days || 30);
         } else if (uid) {
           await updateDoc(doc(db, "users", uid), { lastPaymentStatus: "rejected" });
         }

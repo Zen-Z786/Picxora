@@ -1,0 +1,32 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Scalloped 12-point Creator PRO Gradient Seal -->
+    <path android:pathData="M22.25,12c0,-1.43 -0.88,-2.67 -2.19,-3.34c0.46,-1.39 0.2,-2.9 -0.81,-3.91c-1.01,-1.01 -2.52,-1.27 -3.91,-0.81C14.67,2.63 13.43,1.75 12,1.75c-1.43,0 -2.67,0.88 -3.34,2.19C7.27,3.48 5.76,3.74 4.75,4.75c-1.01,1.01 -1.27,2.52 -0.81,3.91C2.63,9.33 1.75,10.57 1.75,12c0,1.43 0.88,2.67 2.19,3.34c-0.46,1.39 -0.2,2.9 0.81,3.91c1.01,1.01 2.52,1.27 3.91,0.81c0.67,1.31 1.91,2.19 3.34,2.19c1.43,0 2.67,-0.88 3.34,-2.19c1.39,0.46 2.9,0.2 3.91,-0.81c1.01,-1.01 1.27,-2.52 0.81,-3.91C21.37,14.67 22.25,13.43 22.25,12z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="22"
+                android:endY="22"
+                android:startX="2"
+                android:startY="2"
+                android:type="linear">
+                <item android:color="#833AB4" android:offset="0" />
+                <item android:color="#E1306C" android:offset="0.52" />
+                <item android:color="#F59E0B" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Crisp inner gold ring accent -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,4.6a7.4,7.4 0,1 0,0 14.8a7.4,7.4 0,1 0,0 -14.8z"
+        android:strokeColor="#FDE68A"
+        android:strokeWidth="0.9" />
+    <!-- Crisp Checkmark -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M10.55,15.65c-0.27,0 -0.52,-0.11 -0.71,-0.29l-2.65,-2.65c-0.39,-0.39 -0.39,-1.02 0,-1.41s1.02,-0.39 1.41,0l1.94,1.94l4.84,-4.84c0.39,-0.39 1.02,-0.39 1.41,0s0.39,1.02 0,1.41l-5.55,5.55C11.07,15.54 10.81,15.65 10.55,15.65z" />
+</vector>

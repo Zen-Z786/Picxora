@@ -40,6 +40,15 @@ internal class FirebaseQuickgramHelper(
     private fun strList(doc: DocumentSnapshot, field: String): List<String> =
         (doc.get(field) as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
 
+    private fun userBucketFolder(): String {
+        val uname = sessionManager.currentUser.value?.username
+            ?.trim()
+            ?.lowercase()
+            ?.replace(Regex("[^a-z0-9._-]"), "")
+            .orEmpty()
+        return uname.ifBlank { uidProvider().ifBlank { "user" } }
+    }
+
     suspend fun uploadScaledImage(
         uri: Uri,
         maxDim: Int = ImageCompressor.PHOTO_MAX_DIMENSION,
@@ -47,12 +56,13 @@ internal class FirebaseQuickgramHelper(
         quality: Int = ImageCompressor.PHOTO_QUALITY,
         prefix: String = "media"
     ): String = withContext(Dispatchers.IO) {
+        val folder = userBucketFolder()
         runCatching {
             CloudflareR2Uploader.uploadImageUri(
                 context = context,
                 workerUrl = sessionManager.cloudflareWorkerUrl.value,
                 uri = uri,
-                fileName = "$prefix-${System.currentTimeMillis()}.webp",
+                fileName = "$folder/$prefix-${System.currentTimeMillis()}.webp",
                 maxDimension = maxDim,
                 quality = quality
             )
@@ -71,12 +81,13 @@ internal class FirebaseQuickgramHelper(
         uri: Uri,
         prefix: String = "thumb"
     ): String = withContext(Dispatchers.IO) {
+        val folder = userBucketFolder()
         runCatching {
             CloudflareR2Uploader.uploadThumbnailUri(
                 context = context,
                 workerUrl = sessionManager.cloudflareWorkerUrl.value,
                 uri = uri,
-                fileName = "$prefix-${System.currentTimeMillis()}.webp"
+                fileName = "$folder/$prefix-${System.currentTimeMillis()}.webp"
             )
         }.getOrElse {
             val bytes = ImageCompressor.compressThumbnailToWebpBytes(context, uri)
@@ -91,12 +102,13 @@ internal class FirebaseQuickgramHelper(
         prefix: String,
         editConfig: VideoEditConfig = VideoEditConfig()
     ): UploadedVideoResult = withContext(Dispatchers.IO) {
+        val folder = userBucketFolder()
         CloudflareR2Uploader.uploadCompressedVideoUri(
             context = context,
             workerUrl = sessionManager.cloudflareWorkerUrl.value,
             uri = uri,
             preset = preset,
-            prefix = prefix,
+            prefix = "$folder/$prefix",
             editConfig = editConfig
         )
     }
@@ -106,6 +118,7 @@ internal class FirebaseQuickgramHelper(
             if (audioDataUri.startsWith("http://") || audioDataUri.startsWith("https://")) {
                 return@withContext audioDataUri
             }
+            val folder = userBucketFolder()
             val isOggOpus = audioDataUri.startsWith("data:audio/ogg", ignoreCase = true)
             val ext = if (isOggOpus) "ogg" else "m4a"
             val mime = if (isOggOpus) "audio/ogg" else "audio/mp4"
@@ -114,7 +127,7 @@ internal class FirebaseQuickgramHelper(
                 CloudflareR2Uploader.uploadAudioBase64OrBytes(
                     workerUrl = sessionManager.cloudflareWorkerUrl.value,
                     audioDataUriOrBytes = bytes,
-                    fileName = "$prefix-${System.currentTimeMillis()}.$ext",
+                    fileName = "$folder/$prefix-${System.currentTimeMillis()}.$ext",
                     mimeType = mime
                 )
             }.getOrElse {
@@ -387,7 +400,13 @@ internal class FirebaseQuickgramHelper(
                     id = m["id"]?.toString().orEmpty(),
                     imageUrl = m["imageUrl"]?.toString().orEmpty(),
                     caption = m["caption"]?.toString().orEmpty(),
-                    savedAt = m["savedAt"]?.toString().orEmpty()
+                    savedAt = m["savedAt"]?.toString().orEmpty(),
+                    videoUrl = m["videoUrl"]?.toString().orEmpty(),
+                    thumbnailUrl = m["thumbnailUrl"]?.toString().orEmpty(),
+                    mediaType = m["mediaType"]?.toString().orEmpty().ifBlank {
+                        if (m["videoUrl"]?.toString().orEmpty().isNotBlank()) "video" else "image"
+                    },
+                    musicTitle = m["musicTitle"]?.toString().orEmpty()
                 )
             }
             HighlightDto(
@@ -399,26 +418,56 @@ internal class FirebaseQuickgramHelper(
         }
     }
 
+    @Suppress("UNCHECKED_CAST")
     suspend fun createHighlight(title: String, item: HighlightItemDto): HighlightDto {
         val myUid = requireUid()
         val now = System.currentTimeMillis()
-        val ref = db().collection("users").document(myUid).collection("highlights").document()
+        val cleanTitle = title.trim().ifBlank { "Highlight" }
         val itemMap = hashMapOf(
             "id" to item.id.ifBlank { now.toString() },
             "imageUrl" to item.imageUrl,
+            "thumbnailUrl" to item.thumbnailUrl.ifBlank { item.imageUrl },
+            "videoUrl" to item.videoUrl,
+            "mediaType" to item.mediaType.ifBlank { if (item.videoUrl.isNotBlank()) "video" else "image" },
+            "musicTitle" to item.musicTitle,
             "caption" to item.caption,
             "savedAt" to nowIso(now)
         )
+        val col = db().collection("users").document(myUid).collection("highlights")
+        val existingDoc = runCatching { col.get().await().documents }
+            .getOrDefault(emptyList())
+            .firstOrNull { it.getString("title").orEmpty().equals(cleanTitle, ignoreCase = true) }
+
+        if (existingDoc != null) {
+            val prevMaps = (existingDoc.get("items") as? List<Map<String, Any?>>).orEmpty()
+            val mergedMaps = prevMaps.filterNot { it["id"]?.toString() == itemMap["id"] } + itemMap
+            existingDoc.reference.update("items", mergedMaps).await()
+            val mergedItems = mergedMaps.map { m ->
+                HighlightItemDto(
+                    id = m["id"]?.toString().orEmpty(),
+                    imageUrl = m["imageUrl"]?.toString().orEmpty(),
+                    caption = m["caption"]?.toString().orEmpty(),
+                    savedAt = m["savedAt"]?.toString().orEmpty(),
+                    videoUrl = m["videoUrl"]?.toString().orEmpty(),
+                    thumbnailUrl = m["thumbnailUrl"]?.toString().orEmpty(),
+                    mediaType = m["mediaType"]?.toString().orEmpty().ifBlank { "image" },
+                    musicTitle = m["musicTitle"]?.toString().orEmpty()
+                )
+            }
+            return HighlightDto(id = existingDoc.id, title = cleanTitle, items = mergedItems)
+        }
+
+        val ref = col.document()
         ref.set(
             hashMapOf(
-                "title" to title.trim().ifBlank { "Highlight" },
+                "title" to cleanTitle,
                 "pinned" to false,
                 "items" to listOf(itemMap),
                 "createdAt" to nowIso(now),
                 "createdAtMillis" to now
             )
         ).await()
-        return HighlightDto(id = ref.id, title = title.trim(), items = listOf(item))
+        return HighlightDto(id = ref.id, title = cleanTitle, items = listOf(item))
     }
 
     suspend fun deleteHighlight(highlightId: String) {
@@ -794,16 +843,22 @@ internal class FirebaseQuickgramHelper(
         val myUid = requireUid()
         val me = sessionManager.currentUser.value
         val now = System.currentTimeMillis()
+        val isPro = tier == "creator_699"
+        val normalizedTier = if (isPro) "creator_699" else "verified_399"
+        val amount = if (isPro) 699 else 399
+        val planTitle = if (isPro) "Creator PRO · 30 Days" else "Blue Tick Verified · 30 Days"
         db().collection("paymentSubmissions").document().set(
             hashMapOf(
                 "uid" to myUid,
                 "userName" to (me?.fullName.orEmpty()),
                 "userEmail" to (me?.email.orEmpty()),
-                "tierKey" to tier,
-                "planKey" to tier,
+                "tierKey" to normalizedTier,
+                "planKey" to normalizedTier,
+                "planTitle" to planTitle,
+                "days" to 30,
                 "referenceNote" to note.trim(),
                 "status" to "pending",
-                "amountRupees" to 0,
+                "amountRupees" to amount,
                 "createdAt" to nowIso(now),
                 "createdAtMillis" to now
             )
@@ -823,22 +878,110 @@ internal class FirebaseQuickgramHelper(
 
     suspend fun getInsights(): InsightsSummaryDto {
         val myUid = requireUid()
+        val now = System.currentTimeMillis()
+        val dayCutoff = now - 86_400_000L
+        val monthCutoff = now - 30L * 86_400_000L
+
         val uDoc = db().collection("users").document(myUid).get().await()
-        val followers = strList(uDoc, "followers").size
+        val subFollowerDocs = runCatching {
+            db().collection("users").document(myUid).collection("followers").get().await().documents
+        }.getOrDefault(emptyList())
+        val followers = maxOf(subFollowerDocs.size, strList(uDoc, "followers").size)
+        val newFollowers1d = subFollowerDocs.count { (it.getLong("createdAtMillis") ?: 0L) >= dayCutoff }
+        val newFollowers30d = subFollowerDocs.count { (it.getLong("createdAtMillis") ?: 0L) >= monthCutoff }
         val closeFriends = strList(uDoc, "closeFriendsUids").size
+
         val postDocs = db().collection("posts").whereEqualTo("authorId", myUid).get().await().documents
-        val reelsCount = postDocs.count { it.getBoolean("isReel") == true }
-        val totalLikes = postDocs.sumOf { strList(it, "likedBy").size }
-        val totalComments = postDocs.sumOf { (it.getLong("commentsCount") ?: 0L).toInt() }
-        val reach = (followers * 3) + (totalLikes * 5) + (postDocs.size * 18)
+        val postItems = postDocs.map { d ->
+            val isReel = d.getBoolean("isReel") == true
+            val likes = maxOf((d.getLong("likesCount") ?: 0L).toInt(), strList(d, "likedBy").size)
+            val comments = (d.getLong("commentsCount") ?: 0L).toInt()
+            val shares = (d.getLong("shareCount") ?: 0L).toInt()
+            val rawViews = (d.getLong("viewsCount") ?: 0L).toInt()
+            val computedViews = maxOf(rawViews, likes * 3 + comments * 2 + shares * 4)
+            val follows = (d.getLong("followsCount") ?: 0L).toInt()
+            val thumb = d.getString("thumbnailUrl").orEmpty()
+                .ifBlank { d.getString("imageUrl").orEmpty() }
+                .ifBlank { d.getString("coverData").orEmpty() }
+                .ifBlank { d.getString("imageData").orEmpty() }
+            ContentInsightItemDto(
+                id = d.id,
+                type = if (isReel) "reel" else "post",
+                thumbUrl = thumb,
+                caption = d.getString("caption").orEmpty(),
+                createdAt = d.getString("createdAt").orEmpty(),
+                createdAtMillis = d.getLong("createdAtMillis") ?: 0L,
+                viewsCount = computedViews,
+                likesCount = likes,
+                commentsCount = comments,
+                sharesCount = shares,
+                followsCount = follows
+            )
+        }
+
+        val storyDocs = runCatching {
+            db().collection("stories").whereEqualTo("authorId", myUid).get().await().documents
+        }.getOrDefault(emptyList())
+        val storyItems = storyDocs.map { d ->
+            val viewsDocs = runCatching {
+                d.reference.collection("views").get().await().documents
+            }.getOrDefault(emptyList())
+            val viewersCount = maxOf(
+                viewsDocs.size,
+                strList(d, "viewedBy").size,
+                (d.getLong("viewsCount") ?: 0L).toInt()
+            )
+            val likes = strList(d, "likedBy").size
+            val shares = (d.getLong("shareCount") ?: 0L).toInt()
+            val follows = (d.getLong("followsCount") ?: 0L).toInt()
+            val thumb = d.getString("thumbnailUrl").orEmpty()
+                .ifBlank { d.getString("imageUrl").orEmpty() }
+                .ifBlank { d.getString("coverData").orEmpty() }
+                .ifBlank { d.getString("imageData").orEmpty() }
+            ContentInsightItemDto(
+                id = "story_${d.id}",
+                type = "story",
+                thumbUrl = thumb,
+                caption = d.getString("caption").orEmpty(),
+                createdAt = d.getString("createdAt").orEmpty(),
+                createdAtMillis = d.getLong("createdAtMillis") ?: 0L,
+                viewsCount = viewersCount,
+                likesCount = likes,
+                commentsCount = 0,
+                sharesCount = shares,
+                followsCount = follows
+            )
+        }
+
+        val allItems = (postItems + storyItems).sortedByDescending { it.createdAtMillis }
+        val reelsCount = postItems.count { it.type == "reel" }
+        val postsOnlyCount = postItems.count { it.type == "post" }
+        val reelViews = postItems.filter { it.type == "reel" }.sumOf { it.viewsCount }
+        val postViews = postItems.filter { it.type == "post" }.sumOf { it.viewsCount }
+        val storyViews = storyItems.sumOf { it.viewsCount }
+        val totalViews = reelViews + postViews + storyViews
+        val totalLikes = allItems.sumOf { it.likesCount }
+        val totalComments = allItems.sumOf { it.commentsCount }
+        val totalShares = allItems.sumOf { it.sharesCount }
+        val reach = maxOf(totalViews, (followers * 3) + (totalLikes * 5) + (postDocs.size * 18))
+
         return InsightsSummaryDto(
-            postsCount = postDocs.size,
+            postsCount = postsOnlyCount,
             reelsCount = reelsCount,
+            storiesCount = storyItems.size,
             followersCount = followers,
+            newFollowers1d = newFollowers1d,
+            newFollowers30d = newFollowers30d,
             totalLikes = totalLikes,
             totalComments = totalComments,
+            totalShares = totalShares,
+            totalViews = totalViews,
+            reelViews = reelViews,
+            postViews = postViews,
+            storyViews = storyViews,
             estimatedReach = reach,
-            closeFriendsCount = closeFriends
+            closeFriendsCount = closeFriends,
+            contentItems = allItems
         )
     }
 }

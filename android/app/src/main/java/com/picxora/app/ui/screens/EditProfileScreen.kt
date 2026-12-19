@@ -32,10 +32,11 @@ fun EditProfileScreen(
     resolveUrl: (String) -> String,
     onBackClick: () -> Unit,
     onSaveClick: (fullName: String, bio: String, lang: AppLanguage, avatarUri: Uri?) -> Unit,
-    onSaveExtendedClick: ((fullName: String, bio: String, website: String, pronouns: String, gender: String, isPrivate: Boolean, lang: AppLanguage, avatarUri: Uri?) -> Unit)? = null
+    onSaveExtendedClick: ((fullName: String, bio: String, website: String, pronouns: String, gender: String, isPrivate: Boolean, lang: AppLanguage, avatarUri: Uri?, username: String) -> Unit)? = null
 ) {
     val strings = LocalStrings.current
     var fullName by remember(user.id) { mutableStateOf(user.fullName) }
+    var username by remember(user.id) { mutableStateOf(user.username) }
     var bio by remember(user.id) { mutableStateOf(user.bio) }
     var website by remember(user.id) { mutableStateOf(user.website) }
     var pronouns by remember(user.id) { mutableStateOf(user.pronouns) }
@@ -43,6 +44,14 @@ fun EditProfileScreen(
     var isPrivate by remember(user.id) { mutableStateOf(user.isPrivate) }
     var selectedLang by remember(currentLanguage) { mutableStateOf(currentLanguage) }
     var selectedAvatarUri by remember { mutableStateOf<Uri?>(null) }
+
+    val cooldownMs = 14L * 86_400_000L
+    val nowMs = remember { System.currentTimeMillis() }
+    val daysRemaining = if (user.lastUsernameChangeAtMillis > 0L && nowMs - user.lastUsernameChangeAtMillis < cooldownMs) {
+        ((cooldownMs - (nowMs - user.lastUsernameChangeAtMillis) + 86_399_999L) / 86_400_000L).coerceAtLeast(1L)
+    } else {
+        0L
+    }
 
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -90,6 +99,28 @@ fun EditProfileScreen(
                 value = fullName,
                 onValueChange = { fullName = it },
                 label = { Text(strings.fullName) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = username,
+                onValueChange = { raw ->
+                    username = raw.lowercase().replace(Regex("[^a-z0-9_.]"), "").take(24)
+                },
+                label = { Text("Username") },
+                prefix = { Text("@") },
+                enabled = daysRemaining == 0L,
+                supportingText = {
+                    Text(
+                        text = if (daysRemaining > 0L) {
+                            "You can change your username again in $daysRemaining day(s) (14-day limit)."
+                        } else {
+                            "Customize your @username (changeable once every 14 days)."
+                        }
+                    )
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -178,12 +209,12 @@ fun EditProfileScreen(
                 text = strings.save,
                 onClick = {
                     if (onSaveExtendedClick != null) {
-                        onSaveExtendedClick(fullName, bio, website, pronouns, gender, isPrivate, selectedLang, selectedAvatarUri)
+                        onSaveExtendedClick(fullName, bio, website, pronouns, gender, isPrivate, selectedLang, selectedAvatarUri, username)
                     } else {
                         onSaveClick(fullName, bio, selectedLang, selectedAvatarUri)
                     }
                 },
-                enabled = !isSaving && fullName.isNotBlank(),
+                enabled = !isSaving && fullName.isNotBlank() && username.trim().length >= 3,
                 isLoading = isSaving,
                 modifier = Modifier.fillMaxWidth()
             )

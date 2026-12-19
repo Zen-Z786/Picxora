@@ -1,6 +1,8 @@
 package com.picxora.app.ui.screens
 
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -23,8 +25,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.picxora.app.R
 import com.picxora.app.data.local.AppLanguage
 import com.picxora.app.data.local.BackendMode
 import com.picxora.app.data.local.FirebaseConfig
@@ -33,6 +37,7 @@ import com.picxora.app.data.model.UserDto
 import com.picxora.app.data.model.UserSummaryDto
 import com.picxora.app.i18n.LocalStrings
 import com.picxora.app.ui.components.BackendConfigFields
+import com.picxora.app.ui.components.InsightsDashboardDialog
 import com.picxora.app.ui.components.UserAvatar
 import com.picxora.app.ui.components.VerifiedBadge
 
@@ -56,7 +61,8 @@ fun SettingsScreen(
     onUnblockUser: (String, String) -> Unit = { _, _ -> },
     onLoadInsights: () -> Unit = {},
     onRequestVerification: (String, String) -> Unit = { _, _ -> },
-    onDeactivateAccount: (String) -> Unit = {}
+    onDeactivateAccount: (String) -> Unit = {},
+    resolveUrl: (String) -> String = { it }
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -77,7 +83,7 @@ fun SettingsScreen(
     var showVerifyDialog by remember { mutableStateOf(false) }
     var showInsightsDialog by remember { mutableStateOf(false) }
     var showDeactivateDialog by remember { mutableStateOf(false) }
-    var verifyTier by remember { mutableStateOf("starter_99") }
+    var verifyTier by remember { mutableStateOf("verified_399") }
     var verifyNote by remember { mutableStateOf("") }
     var deactivateReason by remember { mutableStateOf("Just need a break") }
 
@@ -116,53 +122,100 @@ fun SettingsScreen(
     }
 
     if (showInsightsDialog) {
-        AlertDialog(
-            onDismissRequest = { showInsightsDialog = false },
-            title = { Text("Creator Insights", fontWeight = FontWeight.Bold) },
-            text = {
-                val ins = insights ?: InsightsSummaryDto()
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Estimated Reach: ${ins.estimatedReach} accounts", fontWeight = FontWeight.Bold)
-                    Text("Total Posts: ${ins.postsCount}  ·  Reels: ${ins.reelsCount}")
-                    Text("Total Likes: ${ins.totalLikes}  ·  Comments: ${ins.totalComments}")
-                    Text("Followers: ${ins.followersCount}  ·  Close Friends: ${ins.closeFriendsCount}")
-                    HorizontalDivider()
-                    Text(
-                        text = "Tip: Post 3 Reels per week during 7–9 PM IST for higher community reach.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showInsightsDialog = false }) { Text(strings.closeBtn) }
-            }
+        InsightsDashboardDialog(
+            insights = insights,
+            resolveUrl = resolveUrl,
+            onDismiss = { showInsightsDialog = false }
         )
     }
 
     if (showVerifyDialog) {
         AlertDialog(
             onDismissRequest = { showVerifyDialog = false },
-            title = { Text("Verification & Creator Pro", fontWeight = FontWeight.Bold) },
+            title = { Text("Badge & Creator PRO Plans", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Request a free creator review for Blue Checkmark or Pro Creator Badge:")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = verifyTier == "starter_99",
-                            onClick = { verifyTier = "starter_99" },
-                            label = { Text("Blue Tick") }
-                        )
-                        FilterChip(
-                            selected = verifyTier == "creator_699",
-                            onClick = { verifyTier = "creator_699" },
-                            label = { Text("Creator PRO") }
-                        )
+                    Text(
+                        text = "Choose a 30-day SVG verified badge plan:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    // Plan 1: Blue Tick 30 Days - 399
+                    val selBlue = verifyTier == "verified_399"
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selBlue) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(
+                            width = if (selBlue) 1.5.dp else 1.dp,
+                            color = if (selBlue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { verifyTier = "verified_399" }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_verified_blue),
+                                contentDescription = "Blue Tick SVG",
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Blue Tick Verified", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "30 Days · Normal SVG verified badge",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text("₹399", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                        }
                     }
+
+                    // Plan 2: Creator PRO 30 Days - 699
+                    val selPro = verifyTier == "creator_699"
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selPro) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(
+                            width = if (selPro) 1.5.dp else 1.dp,
+                            color = if (selPro) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { verifyTier = "creator_699" }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_verified_pro),
+                                contentDescription = "Creator PRO SVG",
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Creator PRO", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "30 Days · PRO SVG badge, Boost & Insights",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text("₹699", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+
                     OutlinedTextField(
                         value = verifyNote,
                         onValueChange = { verifyNote = it },
-                        label = { Text("Why verify? (e.g. Creator / Brand)") },
+                        label = { Text("Note / Creator category") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -173,7 +226,7 @@ fun SettingsScreen(
                     onRequestVerification(verifyTier, verifyNote)
                     verifyNote = ""
                     showVerifyDialog = false
-                }) { Text("Submit Request") }
+                }) { Text("Submit Plan Request") }
             },
             dismissButton = {
                 TextButton(onClick = { showVerifyDialog = false }) { Text(strings.cancel) }

@@ -88,6 +88,15 @@ fun PostCard(
     var showCollectionDialog by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
     var showQrDialog by remember { mutableStateOf(false) }
+    var zoomImageUrl by remember { mutableStateOf<String?>(null) }
+
+    zoomImageUrl?.let { zUrl ->
+        ZoomableImageViewerDialog(
+            imageUrl = zUrl,
+            showDownload = false,
+            onDismiss = { zoomImageUrl = null }
+        )
+    }
 
     LaunchedEffect(showHeartOverlay) {
         if (showHeartOverlay) {
@@ -420,8 +429,14 @@ fun PostCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .pointerInput(post.id, post.isLiked) {
+                .pointerInput(post.id, post.isLiked, post.isVideo, slides) {
                     detectTapGestures(
+                        onTap = {
+                            if (!post.isVideo && slides.isNotEmpty()) {
+                                val target = slides[pagerState.currentPage.coerceIn(0, slides.lastIndex)]
+                                zoomImageUrl = resolveUrl(target)
+                            }
+                        },
                         onDoubleTap = {
                             showHeartOverlay = true
                             if (!post.isLiked) {

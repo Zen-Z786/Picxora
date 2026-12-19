@@ -163,7 +163,8 @@ class FirebasePicxoraRepository(
             closeFriendsUids = stringList(doc, "closeFriendsUids"),
             favoriteUids = stringList(doc, "favoriteUids"),
             followRequestPending = followRequestPending,
-            isBlockedByMe = isBlockedByMe
+            isBlockedByMe = isBlockedByMe,
+            lastUsernameChangeAtMillis = doc.getLong("lastUsernameChangeAtMillis") ?: 0L
         )
     }
 
@@ -1246,18 +1247,19 @@ class FirebasePicxoraRepository(
         gender: String,
         isPrivate: Boolean,
         preferredLang: String,
-        avatarUri: Uri?
+        avatarUri: Uri?,
+        username: String
     ): MeResponse {
         val myUid = requireUid()
         val userRef = db().collection("users").document(myUid)
         val existing = userRef.get().await()
-        val newAvatarUrl = if (avatarUri != null) {
-            uploadImage("avatars", avatarUri)
-        } else {
-            existing.getString("avatarUrl").orEmpty()
-        }
+        val currentUsername = existing.getString("username").orEmpty()
+        val requestedUsername = username.trim()
+            .removePrefix("@")
+            .lowercase()
+            .replace(Regex("[^a-z0-9_.]"), "")
 
-        val updates = mapOf(
+        val updates = hashMapOf<String, Any>(
             "fullName" to fullName.trim(),
             "displayName" to fullName.trim(),
             "bio" to bio.trim(),
@@ -1265,11 +1267,56 @@ class FirebasePicxoraRepository(
             "pronouns" to pronouns.trim(),
             "gender" to gender.trim(),
             "isPrivate" to isPrivate,
-            "preferredLang" to preferredLang,
-            "avatarUrl" to newAvatarUrl,
-            "photoURL" to newAvatarUrl
+            "preferredLang" to preferredLang
         )
+
+        if (requestedUsername.isNotBlank() && requestedUsername != currentUsername.lowercase()) {
+            require(requestedUsername.length in 3..24) {
+                "Username must be 3 to 24 characters (letters, numbers, _ or .)"
+            }
+            val now = System.currentTimeMillis()
+            val lastChange = existing.getLong("lastUsernameChangeAtMillis") ?: 0L
+            val cooldownMs = 14L * 86_400_000L
+            if (lastChange > 0L && now - lastChange < cooldownMs) {
+                val daysLeft = ((cooldownMs - (now - lastChange) + 86_399_999L) / 86_400_000L).coerceAtLeast(1L)
+                throw IllegalStateException("You can change your username again in $daysLeft day(s).")
+            }
+            val takenDocs = db().collection("users")
+                .whereEqualTo("username", requestedUsername)
+                .get()
+                .await()
+                .documents
+            if (takenDocs.any { it.id != myUid }) {
+                throw IllegalStateException("Username @$requestedUsername is already taken.")
+            }
+            updates["username"] = requestedUsername
+            updates["lastUsernameChangeAtMillis"] = now
+        }
+
+        val newAvatarUrl = if (avatarUri != null) {
+            uploadImage("avatars", avatarUri)
+        } else {
+            existing.getString("avatarUrl").orEmpty()
+        }
+        updates["avatarUrl"] = newAvatarUrl
+        updates["photoURL"] = newAvatarUrl
+
         userRef.update(updates).await()
+
+        val finalUsername = updates["username"]?.toString()
+        if (!finalUsername.isNullOrBlank()) {
+            runCatching {
+                val batch = db().batch()
+                db().collection("posts").whereEqualTo("authorId", myUid).get().await().documents.take(40).forEach {
+                    batch.update(it.reference, "authorUsername", finalUsername)
+                }
+                db().collection("stories").whereEqualTo("authorId", myUid).get().await().documents.take(20).forEach {
+                    batch.update(it.reference, "authorUsername", finalUsername)
+                }
+                batch.commit().await()
+            }
+        }
+
         val updatedDoc = userRef.get().await()
         return MeResponse(user = docToUser(updatedDoc, myUid))
     }
@@ -1666,6 +1713,42 @@ class FirebasePicxoraRepository(
     override suspend fun getBlockedUsers(): List<UserSummaryDto> = helper.getBlockedUsers()
     override suspend fun getHighlights(userId: String): List<HighlightDto> = helper.getHighlights(userId)
     override suspend fun createHighlight(title: String, item: HighlightItemDto): HighlightDto? = helper.createHighlight(title, item)
+    override suspend fun getMyStoryArchive(): List<StoryDto> {
+        val myUid = requireUid()
+        val docs = db().collection("stories")
+            .whereEqualTo("authorId", myUid)
+            .get()
+            .await()
+            .documents
+            .sortedByDescending { it.getLong("createdAtMillis") ?: 0L }
+        return docs.map { d ->
+            val imgUrl = d.getString("imageUrl").orEmpty()
+                .ifBlank { d.getString("imageData").orEmpty() }
+                .ifBlank { d.getString("thumbnailUrl").orEmpty() }
+                .ifBlank { d.getString("coverData").orEmpty() }
+            val vidUrl = d.getString("videoUrl").orEmpty().ifBlank { d.getString("videoData").orEmpty() }
+            val thumbUrl = d.getString("thumbnailUrl").orEmpty()
+                .ifBlank { d.getString("coverData").orEmpty() }
+                .ifBlank { imgUrl }
+            val storyMediaType = d.getString("mediaType").orEmpty()
+                .ifBlank { if (vidUrl.isNotBlank()) "video" else "image" }
+            StoryDto(
+                id = d.id,
+                imageUrl = imgUrl,
+                caption = d.getString("caption").orEmpty(),
+                createdAt = d.getString("createdAt").orEmpty(),
+                expiresAt = d.getString("expiresAt").orEmpty(),
+                isViewed = true,
+                audience = d.getString("audience") ?: "followers",
+                musicTitle = d.getString("musicTitle").orEmpty(),
+                musicArtist = d.getString("musicArtist").orEmpty(),
+                mention = d.getString("mention").orEmpty(),
+                videoUrl = vidUrl,
+                thumbnailUrl = thumbUrl,
+                mediaType = storyMediaType
+            )
+        }
+    }
     override suspend fun createHighlightFromUri(title: String, imageUri: Uri, caption: String): HighlightDto? {
         val uploadedUrl = uploadImage("stories", imageUri)
         return helper.createHighlight(

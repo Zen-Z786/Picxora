@@ -22,8 +22,10 @@ import kotlinx.coroutines.launch
 
 data class ConnectionsModalState(
     val title: String = "",
+    val isFollowersTab: Boolean = true,
     val users: List<UserSummaryDto> = emptyList(),
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val togglingUserIds: Set<String> = emptySet()
 )
 
 data class ProfileUiState(
@@ -103,7 +105,13 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
     fun loadOwnStories() {
         viewModelScope.launch {
             runCatching {
-                app.repository().getStories().groups.firstOrNull { it.isOwn }?.stories.orEmpty()
+                val repo = app.repository()
+                val archive = repo.getMyStoryArchive()
+                if (archive.isNotEmpty()) {
+                    archive
+                } else {
+                    repo.getStories().groups.firstOrNull { it.isOwn }?.stories.orEmpty()
+                }
             }.onSuccess { stories ->
                 _uiState.update { it.copy(ownStories = stories) }
             }
@@ -134,13 +142,61 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
             }.onSuccess { created ->
+                val uid = _uiState.value.user?.id
                 _uiState.update { s ->
                     s.copy(
                         isCreatingHighlight = false,
-                        highlights = if (created != null) listOf(created) + s.highlights else s.highlights,
+                        highlights = if (created != null) {
+                            listOf(created) + s.highlights.filterNot { it.id == created.id }
+                        } else s.highlights,
                         statusMessage = "Story Highlight added"
                     )
                 }
+                if (!uid.isNullOrBlank()) loadHighlights(uid)
+                onDone()
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isCreatingHighlight = false,
+                        statusMessage = err.readableError("Failed to create highlight")
+                    )
+                }
+            }
+        }
+    }
+
+    fun createHighlightFromOwnStory(
+        title: String,
+        story: StoryDto,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCreatingHighlight = true) }
+            runCatching {
+                app.repository().createHighlight(
+                    title = title,
+                    item = HighlightItemDto(
+                        id = story.id,
+                        imageUrl = story.thumbnailUrl.ifBlank { story.imageUrl },
+                        caption = story.caption,
+                        videoUrl = story.videoUrl,
+                        thumbnailUrl = story.thumbnailUrl.ifBlank { story.imageUrl },
+                        mediaType = story.mediaType,
+                        musicTitle = story.musicTitle
+                    )
+                )
+            }.onSuccess { created ->
+                val uid = _uiState.value.user?.id
+                _uiState.update { s ->
+                    s.copy(
+                        isCreatingHighlight = false,
+                        highlights = if (created != null) {
+                            listOf(created) + s.highlights.filterNot { it.id == created.id }
+                        } else s.highlights,
+                        statusMessage = "Story Highlight added"
+                    )
+                }
+                if (!uid.isNullOrBlank()) loadHighlights(uid)
                 onDone()
             }.onFailure { err ->
                 _uiState.update {
@@ -302,7 +358,13 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
     fun openConnections(title: String, followers: Boolean) {
         val target = _uiState.value.user ?: return
         _uiState.update {
-            it.copy(connectionsModal = ConnectionsModalState(title = title, isLoading = true))
+            it.copy(
+                connectionsModal = ConnectionsModalState(
+                    title = title,
+                    isFollowersTab = followers,
+                    isLoading = true
+                )
+            )
         }
         viewModelScope.launch {
             runCatching {
@@ -313,6 +375,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
                     it.copy(
                         connectionsModal = ConnectionsModalState(
                             title = title,
+                            isFollowersTab = followers,
                             users = res.users,
                             isLoading = false
                         )
@@ -324,8 +387,47 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun toggleConnectionFollow(targetUserId: String) {
+        val modal = _uiState.value.connectionsModal ?: return
+        if (modal.togglingUserIds.contains(targetUserId)) return
+        _uiState.update {
+            it.copy(connectionsModal = it.connectionsModal?.copy(togglingUserIds = modal.togglingUserIds + targetUserId))
+        }
+        viewModelScope.launch {
+            runCatching {
+                app.repository().toggleFollow(targetUserId)
+            }.onSuccess { res ->
+                _uiState.update { state ->
+                    val curModal = state.connectionsModal ?: return@update state
+                    val updatedUsers = curModal.users.map { person ->
+                        if (person.id == targetUserId) person.copy(isFollowing = res.following) else person
+                    }
+                    state.copy(
+                        connectionsModal = curModal.copy(
+                            users = updatedUsers,
+                            togglingUserIds = curModal.togglingUserIds - targetUserId
+                        )
+                    )
+                }
+            }.onFailure {
+                _uiState.update { state ->
+                    val curModal = state.connectionsModal ?: return@update state
+                    state.copy(
+                        connectionsModal = curModal.copy(
+                            togglingUserIds = curModal.togglingUserIds - targetUserId
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     fun closeConnections() {
+        val currentUsername = _uiState.value.user?.username.orEmpty()
         _uiState.update { it.copy(connectionsModal = null) }
+        if (currentUsername.isNotBlank()) {
+            loadProfile(currentUsername)
+        }
     }
 
     fun deletePost(post: PostDto) {
@@ -375,6 +477,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         isPrivate: Boolean,
         language: AppLanguage,
         avatarUri: Uri?,
+        username: String = "",
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
@@ -388,7 +491,8 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
                     gender = gender.trim(),
                     isPrivate = isPrivate,
                     preferredLang = language.code,
-                    avatarUri = avatarUri
+                    avatarUri = avatarUri,
+                    username = username.trim()
                 )
             }.onSuccess { res ->
                 app.sessionManager.setLanguage(language)

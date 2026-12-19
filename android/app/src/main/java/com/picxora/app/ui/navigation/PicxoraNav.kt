@@ -547,7 +547,10 @@ fun PicxoraMainShell(
                     },
                     onLoadInsights = profileViewModel::loadInsights,
                     onDeleteHighlight = profileViewModel::toggleHighlightDelete,
-                    onCreateHighlight = profileViewModel::createHighlight
+                    onCreateHighlight = profileViewModel::createHighlight,
+                    currentUserId = currentUser.id,
+                    onToggleConnectionFollow = profileViewModel::toggleConnectionFollow,
+                    onCreateHighlightFromStory = profileViewModel::createHighlightFromOwnStory
                 )
             }
 
@@ -596,7 +599,9 @@ fun PicxoraMainShell(
                     onToggleBlockUser = {
                         profileVm.toggleBlockTarget()
                         feedViewModel.loadFeed()
-                    }
+                    },
+                    currentUserId = currentUser.id,
+                    onToggleConnectionFollow = profileVm::toggleConnectionFollow
                 )
             }
 
@@ -614,9 +619,9 @@ fun PicxoraMainShell(
                             navController.popBackStack()
                         }
                     },
-                    onSaveExtendedClick = { fullName, bio, website, pronouns, gender, isPrivate, lang, avatarUri ->
+                    onSaveExtendedClick = { fullName, bio, website, pronouns, gender, isPrivate, lang, avatarUri, username ->
                         profileViewModel.saveProfileExtended(
-                            fullName, bio, website, pronouns, gender, isPrivate, lang, avatarUri
+                            fullName, bio, website, pronouns, gender, isPrivate, lang, avatarUri, username
                         ) {
                             navController.popBackStack()
                         }
@@ -646,7 +651,8 @@ fun PicxoraMainShell(
                     onRequestVerification = profileViewModel::submitVerification,
                     onDeactivateAccount = { reason ->
                         profileViewModel.deactivateAccount(reason) { onLogout() }
-                    }
+                    },
+                    resolveUrl = resolveUrl
                 )
             }
 
