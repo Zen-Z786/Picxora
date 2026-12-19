@@ -1,12 +1,7 @@
 package com.picxora.app.ui.components
 
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
-import android.util.Base64
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,14 +58,11 @@ import com.picxora.app.data.model.UserDto
 import com.picxora.app.i18n.LocalStrings
 import com.picxora.app.i18n.formatRelativeTime
 import com.picxora.app.media.MediaCacheManager
+import com.picxora.app.media.MediaSaver
 import com.picxora.app.ui.theme.InstaPink
 import com.picxora.app.ui.theme.PicxoraBrandGradient
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.net.URL
 
 private val CloseFriendsBrush = Brush.linearGradient(
     colors = listOf(Color(0xFF10B981), Color(0xFF22C55E))
@@ -417,7 +409,7 @@ fun StoryViewerDialog(
         val url = resolveUrl(currentStory.videoUrl.ifBlank { currentStory.imageUrl })
         val isVid = currentStory.isVideo
         scope.launch {
-            val saved = saveStoryMediaToDevice(context, url, isVid)
+            val saved = MediaSaver.saveMediaToDevice(context, url, isVid, prefix = "picxora_story")
             Toast.makeText(
                 context,
                 if (saved) "Story saved to device" else "Could not save story",
@@ -1072,46 +1064,4 @@ private fun StorySheetTile(
             Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         }
     }
-}
-
-private suspend fun saveStoryMediaToDevice(
-    context: Context,
-    mediaUrl: String,
-    isVideo: Boolean
-): Boolean = withContext(Dispatchers.IO) {
-    runCatching {
-        val bytes: ByteArray = if (mediaUrl.startsWith("data:") && mediaUrl.contains("base64,")) {
-            Base64.decode(mediaUrl.substringAfter("base64,"), Base64.DEFAULT)
-        } else {
-            URL(mediaUrl).openStream().use { it.readBytes() }
-        }
-        val ext = if (isVideo) "mp4" else "webp"
-        val mime = if (isVideo) "video/mp4" else "image/webp"
-        val fileName = "picxora_story_${System.currentTimeMillis()}.$ext"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val collection = if (isVideo) {
-                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            } else {
-                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            }
-            val relPath = if (isVideo) {
-                Environment.DIRECTORY_MOVIES + "/Picxora"
-            } else {
-                Environment.DIRECTORY_PICTURES + "/Picxora"
-            }
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
-            }
-            val uri = context.contentResolver.insert(collection, values)
-                ?: error("MediaStore insert failed")
-            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                ?: error("Output stream failed")
-        } else {
-            val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-            File(dir, fileName).writeBytes(bytes)
-        }
-        true
-    }.getOrDefault(false)
 }
