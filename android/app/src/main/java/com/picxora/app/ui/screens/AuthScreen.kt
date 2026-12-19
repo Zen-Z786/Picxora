@@ -8,7 +8,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
@@ -29,7 +28,6 @@ import com.picxora.app.data.local.AppLanguage
 import com.picxora.app.data.local.BackendMode
 import com.picxora.app.data.local.FirebaseConfig
 import com.picxora.app.i18n.LocalStrings
-import com.picxora.app.ui.components.BackendSettingsDialog
 import com.picxora.app.ui.components.LanguageSelectorChip
 import com.picxora.app.ui.components.PicxoraGradientButton
 import com.picxora.app.ui.theme.PicxoraBrandGradient
@@ -58,18 +56,6 @@ fun AuthScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
-    var showServerDialog by remember { mutableStateOf(false) }
-
-    if (showServerDialog) {
-        BackendSettingsDialog(
-            backendMode = backendMode,
-            baseUrl = currentBaseUrl,
-            firebaseConfig = firebaseConfig,
-            isFirebaseBundled = isFirebaseBundled,
-            onSave = onBackendSave,
-            onDismiss = { showServerDialog = false }
-        )
-    }
 
     Scaffold { padding ->
         Column(
@@ -82,16 +68,13 @@ fun AuthScreen(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.Start,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 LanguageSelectorChip(
                     currentLanguage = currentLanguage,
                     onSelect = onLanguageChange
                 )
-                IconButton(onClick = { showServerDialog = true }) {
-                    Icon(Icons.Default.Settings, contentDescription = strings.serverSettings)
-                }
             }
 
             Spacer(modifier = Modifier.height(20.dp))
