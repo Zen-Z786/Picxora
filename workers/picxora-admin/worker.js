@@ -1,6 +1,6 @@
 const DEFAULT_FIREBASE_PROJECT_ID = "picxora-app";
-const DEFAULT_ADMIN_UID = "IWXhMlb9M2YxyTYIcv3gmlvwVFA2";
-const DEFAULT_ADMIN_EMAIL = "dangerking0d@gmail.com";
+const DEFAULT_ADMIN_UID = "wIiUxlQktvdFex144egUlcPOBef1";
+const DEFAULT_ADMIN_EMAIL = "picxorasupport@gmail.com";
 const WORKER_DISPLAY_NAME = "Picxora Admin Panel";
 
 const FIREBASE_WEB_CONFIG = {

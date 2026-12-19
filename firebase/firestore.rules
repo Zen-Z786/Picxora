@@ -7,8 +7,8 @@ service cloud.firestore {
 
     function isAdmin() {
       return signedIn() && (
-        request.auth.uid == "IWXhMlb9M2YxyTYIcv3gmlvwVFA2" ||
-        request.auth.token.email == "dangerking0d@gmail.com"
+        request.auth.uid == "wIiUxlQktvdFex144egUlcPOBef1" ||
+        request.auth.token.email == "picxorasupport@gmail.com"
       );
     }
 

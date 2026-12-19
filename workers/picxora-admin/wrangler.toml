@@ -5,8 +5,8 @@ compatibility_date = "2026-12-19"
 [vars]
 WORKER_DISPLAY_NAME = "Picxora Admin Panel"
 FIREBASE_PROJECT_ID = "picxora-app"
-ADMIN_EMAIL = "dangerking0d@gmail.com"
-ADMIN_UID = "IWXhMlb9M2YxyTYIcv3gmlvwVFA2"
+ADMIN_EMAIL = "picxorasupport@gmail.com"
+ADMIN_UID = "wIiUxlQktvdFex144egUlcPOBef1"
 
 [[r2_buckets]]
 binding = "MEDIA_BUCKET"
