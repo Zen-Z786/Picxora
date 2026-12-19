@@ -7,13 +7,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class AppLanguage(val code: String, val displayName: String) {
-    ENGLISH("en", "English"),
-    HINDI("hi", "हिन्दी"),
-    HINGLISH("hinglish", "Hinglish");
+    ENGLISH("en", "English");
 
     companion object {
-        fun fromCode(code: String?): AppLanguage =
-            entries.firstOrNull { it.code == code } ?: ENGLISH
+        fun fromCode(code: String?): AppLanguage = ENGLISH
     }
 }
 
@@ -104,8 +101,8 @@ class SessionManager(context: Context) {
     }
 
     fun setLanguage(lang: AppLanguage) {
-        prefs.edit().putString(KEY_LANGUAGE, lang.code).apply()
-        _language.value = lang
+        prefs.edit().putString(KEY_LANGUAGE, AppLanguage.ENGLISH.code).apply()
+        _language.value = AppLanguage.ENGLISH
     }
 
     fun setBaseUrl(rawUrl: String) {

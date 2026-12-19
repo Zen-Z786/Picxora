@@ -28,7 +28,6 @@ import com.picxora.app.data.local.AppLanguage
 import com.picxora.app.data.local.BackendMode
 import com.picxora.app.data.local.FirebaseConfig
 import com.picxora.app.i18n.LocalStrings
-import com.picxora.app.ui.components.LanguageSelectorChip
 import com.picxora.app.ui.components.PicxoraGradientButton
 import com.picxora.app.ui.theme.PicxoraBrandGradient
 import com.picxora.app.viewmodel.AuthUiState
@@ -66,18 +65,7 @@ fun AuthScreen(
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Start,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LanguageSelectorChip(
-                    currentLanguage = currentLanguage,
-                    onSelect = onLanguageChange
-                )
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Image(
                 painter = painterResource(id = R.drawable.ic_picxora_logo),

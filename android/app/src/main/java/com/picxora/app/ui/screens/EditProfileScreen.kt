@@ -157,24 +157,6 @@ fun EditProfileScreen(
                 }
             }
 
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = strings.languageLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppLanguage.entries.forEach { lang ->
-                        FilterChip(
-                            selected = selectedLang == lang,
-                            onClick = { selectedLang = lang },
-                            label = { Text(lang.displayName) }
-                        )
-                    }
-                }
-            }
-
             if (error != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),

@@ -42,7 +42,6 @@ import com.picxora.app.data.model.UserDto
 import com.picxora.app.data.model.UserSummaryDto
 import com.picxora.app.i18n.LocalStrings
 import com.picxora.app.ui.components.CommentsBottomSheet
-import com.picxora.app.ui.components.LanguageSelectorChip
 import com.picxora.app.ui.components.NotificationsBottomSheet
 import com.picxora.app.ui.components.PicxoraGradientButton
 import com.picxora.app.ui.components.PostCard
