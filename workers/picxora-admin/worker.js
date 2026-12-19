@@ -559,36 +559,48 @@ function renderAdminHtml(origin, env) {
         $("tabBody").innerHTML = '<div class="card muted">No creator verification requests yet.</div>';
         return;
       }
-      const sorted = [...cache.requests].sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+      const tsOf = r => r.createdAtMillis || (r.createdAt?.seconds ? r.createdAt.seconds * 1000 : (Date.parse(r.createdAt || "") || 0));
+      const rankOf = r => ((r.status || "pending") === "pending" ? 0 : 1);
+      const sorted = [...cache.requests].sort((a, b) => rankOf(a) - rankOf(b) || tsOf(b) - tsOf(a));
       $("tabBody").innerHTML = sorted.map(req => {
-        const st = req.status || "pending";
+        const st = String(req.status || "pending").toLowerCase();
+        const isPending = st === "pending";
         const pillCls = st === "approved" ? "pill-ok" : (st === "rejected" ? "pill-ban" : "pill-warn");
+        const actionHtml = isPending
+          ? '    <button class="btn btn-green" onclick="handleReq(\\'' + esc(req.id) + '\\', \\'' + esc(req.uid) + '\\', \\'approved\\', \\'' + esc(req.tierKey || "starter_99") + '\\', ' + Number(req.days || 90) + ')">Approve</button>'
+            + '    <button class="btn btn-red" onclick="handleReq(\\'' + esc(req.id) + '\\', \\'' + esc(req.uid) + '\\', \\'rejected\\', \\'\\', 0)">Reject</button>'
+          : (st === "approved"
+              ? '<span class="pill pill-ok">Approved ✓</span>'
+              : '<span class="pill pill-ban">Rejected</span>');
         return '<div class="card row-between">'
           + '  <div>'
           + '    <b>' + esc(req.userName || "Creator") + '</b> <span class="pill ' + pillCls + '">' + esc(st.toUpperCase()) + '</span>'
           + '    <div class="muted">' + esc(req.planTitle || req.planKey || "Verification") + ' • ' + esc(req.userEmail || req.uid) + '</div>'
           + (req.referenceNote ? '<div class="muted">' + esc(req.referenceNote) + '</div>' : '')
           + '  </div>'
-          + '  <div style="display:flex;gap:6px;flex-wrap:wrap">'
-          + '    <button class="btn btn-green" onclick="handleReq(\\'' + esc(req.id) + '\\', \\'' + esc(req.uid) + '\\', \\'approved\\', \\'' + esc(req.tierKey || "starter_99") + '\\', ' + Number(req.days || 90) + ')">Approve</button>'
-          + '    <button class="btn btn-red" onclick="handleReq(\\'' + esc(req.id) + '\\', \\'' + esc(req.uid) + '\\', \\'rejected\\', \\'\\', 0)">Reject</button>'
+          + '  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
+          + actionHtml
           + '  </div>'
           + '</div>';
       }).join("");
     }
 
     window.handleReq = async (reqId, uid, status, tierKey, days) => {
-      await updateDoc(doc(db, "paymentSubmissions", reqId), { status, reviewedAt: serverTimestamp() });
-      if (status === "approved" && uid) {
-        await window.grantBadge(uid, tierKey || "starter_99", days || 90);
-      } else if (uid) {
-        await updateDoc(doc(db, "users", uid), { lastPaymentStatus: "rejected" });
+      try {
+        await updateDoc(doc(db, "paymentSubmissions", reqId), { status, reviewedAt: serverTimestamp() });
+        const req = cache.requests.find(x => x.id === reqId);
+        if (req) req.status = status;
+        if (status === "approved" && uid) {
+          await window.grantBadge(uid, tierKey || "starter_99", days || 90);
+        } else if (uid) {
+          await updateDoc(doc(db, "users", uid), { lastPaymentStatus: "rejected" });
+        }
+        toast("Request " + status);
+        renderStats();
+        renderRequestsTab();
+      } catch (e) {
+        toast("Request update failed: " + e.message);
       }
-      const req = cache.requests.find(x => x.id === reqId);
-      if (req) req.status = status;
-      toast("Request " + status);
-      renderStats();
-      renderRequestsTab();
     };
 
     function renderContentTab() {
