@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -98,7 +99,8 @@ fun FeedScreen(
         onUploadStory(u, c, d)
     },
     onWatchLiveStream: (LiveStreamDto) -> Unit = {},
-    onClearStatusBanner: () -> Unit = {}
+    onClearStatusBanner: () -> Unit = {},
+    isFeedActive: Boolean = true
 ) {
     val strings = LocalStrings.current
     val currentUserId = currentUser.id
@@ -254,85 +256,104 @@ fun FeedScreen(
         )
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            windowInsets = WindowInsets(0),
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background
-            ),
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_picxora_logo),
-                        contentDescription = strings.appName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                    )
-                    Text(
-                        text = strings.appName,
-                        maxLines = 1,
-                        softWrap = false,
-                        style = TextStyle(
-                            brush = PicxoraBrandGradient,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    )
-                }
-            },
-            actions = {
-                IconButton(onClick = onCreatePostClick) {
-                    Icon(
-                        imageVector = Icons.Outlined.AddBox,
-                        contentDescription = strings.createPostTitle,
-                        modifier = Modifier.size(25.dp)
-                    )
-                }
-                IconButton(onClick = {
-                    onLoadNotifications(true)
-                    showNotificationsSheet = true
-                }) {
-                    BadgedBox(
-                        badge = {
-                            if (uiState.unreadNotificationsCount > 0) {
-                                Badge {
-                                    Text(uiState.unreadNotificationsCount.coerceAtMost(99).toString())
-                                }
-                            }
-                        }
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_notifications_bell),
-                            contentDescription = strings.notificationsTitle,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-            }
-        )
+    val listState = rememberLazyListState()
+    val videoPostIds = remember(uiState.posts) {
+        uiState.posts.filter { it.isVideo }.map { it.id }.toSet()
+    }
+    val activeVideoPostId by remember(videoPostIds) {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            val viewportCenter = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
+            layout.visibleItemsInfo
+                .filter { info -> (info.key as? String)?.let { videoPostIds.contains(it) } == true }
+                .minByOrNull { info -> kotlin.math.abs((info.offset + info.size / 2) - viewportCenter) }
+                ?.key as? String
+        }
+    }
 
-        PullToRefreshBox(
-            isRefreshing = uiState.isLoading,
-            onRefresh = onRefresh,
+    PullToRefreshBox(
+        isRefreshing = uiState.isLoading,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize()
         ) {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                item(key = "story_bar") {
-                    StoryBar(
-                        currentUser = currentUser,
-                        storyGroups = uiState.storyGroups,
-                        resolveUrl = resolveUrl,
-                        onAddStoryClick = {
-                            storyPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+            item(key = "feed_header") {
+                TopAppBar(
+                    windowInsets = WindowInsets(0),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    ),
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_picxora_logo),
+                                contentDescription = strings.appName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
                             )
-                        },
-                        onStoryGroupClick = { group -> activeStoryGroup = group },
+                            Text(
+                                text = strings.appName,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = TextStyle(
+                                    brush = PicxoraBrandGradient,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = onCreatePostClick) {
+                            Icon(
+                                imageVector = Icons.Outlined.AddBox,
+                                contentDescription = strings.createPostTitle,
+                                modifier = Modifier.size(25.dp)
+                            )
+                        }
+                        IconButton(onClick = {
+                            onLoadNotifications(true)
+                            showNotificationsSheet = true
+                        }) {
+                            BadgedBox(
+                                badge = {
+                                    if (uiState.unreadNotificationsCount > 0) {
+                                        Badge {
+                                            Text(uiState.unreadNotificationsCount.coerceAtMost(99).toString())
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_notifications_bell),
+                                    contentDescription = strings.notificationsTitle,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                    }
+                )
+            }
+
+            item(key = "story_bar") {
+                StoryBar(
+                    currentUser = currentUser,
+                    storyGroups = uiState.storyGroups,
+                    resolveUrl = resolveUrl,
+                    onAddStoryClick = {
+                        storyPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                        )
+                    },
+                    onStoryGroupClick = { group -> activeStoryGroup = group },
                         liveStreams = uiState.activeLiveStreams,
                         onLiveStreamClick = onWatchLiveStream
                     )
@@ -442,12 +463,12 @@ fun FeedScreen(
                                 onArchivePostClick = onArchivePost,
                                 onToggleHideCountsClick = onToggleHideCounts,
                                 onSaveToCollectionClick = onSaveToCollection,
-                                onReportPostClick = onReportPost
+                                onReportPostClick = onReportPost,
+                                isVideoPlaying = isFeedActive && (activeVideoPostId == null || activeVideoPostId == post.id)
                             )
                         }
                     }
                 }
             }
         }
-    }
 }

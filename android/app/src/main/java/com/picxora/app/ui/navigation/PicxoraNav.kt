@@ -354,7 +354,8 @@ fun PicxoraMainShell(
                         watchingLiveStream = stream
                         navController.navigate(Routes.LIVE)
                     },
-                    onClearStatusBanner = feedViewModel::clearStatusBanner
+                    onClearStatusBanner = feedViewModel::clearStatusBanner,
+                    isFeedActive = currentRoute == Routes.FEED
                 )
             }
 

@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -79,7 +80,8 @@ fun PostCard(
     onArchivePostClick: ((PostDto) -> Unit)? = null,
     onToggleHideCountsClick: ((PostDto) -> Unit)? = null,
     onSaveToCollectionClick: ((PostDto, String) -> Unit)? = null,
-    onReportPostClick: ((PostDto, String) -> Unit)? = null
+    onReportPostClick: ((PostDto, String) -> Unit)? = null,
+    isVideoPlaying: Boolean = true
 ) {
     val strings = LocalStrings.current
     val isOwner = currentUserId == post.author.id
@@ -333,93 +335,24 @@ fun PostCard(
         )
     }
 
+    val isReelCard = post.isReel || post.isVideo
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 12.dp)
     ) {
-        // Author Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { onAuthorClick(post.author.username) },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                UserAvatar(
-                    imageUrl = resolveUrl(post.author.avatarUrl),
-                    fallbackName = post.author.fullName,
-                    size = 38.dp,
-                    showRing = true
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Text(
-                            text = post.author.username,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        VerifiedBadge(
-                            isVerified = post.author.isVerified,
-                            verifiedTier = post.author.verifiedTier,
-                            size = 14.dp
-                        )
-                        if (post.isPinned) {
-                            Icon(
-                                imageVector = Icons.Default.PushPin,
-                                contentDescription = "Pinned",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                    }
-                    if (post.musicTitle.isNotBlank()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MusicNote,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = "${post.musicTitle} · ${post.musicArtist}".trim(' ', '·'),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    } else if (post.location.isNotBlank()) {
-                        Text(
-                            text = post.location,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            IconButton(onClick = { showOptionsSheet = true }) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Options",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        if (!isReelCard) {
+            PostAuthorHeaderRow(
+                post = post,
+                resolveUrl = resolveUrl,
+                onDarkOverlay = false,
+                onAuthorClick = onAuthorClick,
+                onOpenOptions = { showOptionsSheet = true }
+            )
         }
 
-        // Photo, Video, or Multi-Image Carousel with Double-Tap Heart Animation
+        // Photo, Reel Video, or Multi-Image Carousel with Double-Tap Heart Animation
         val slides = remember(post.id, post.mediaList, post.imageUrl) {
             if (post.mediaList.isNotEmpty()) post.mediaList else listOf(post.imageUrl)
         }
@@ -429,12 +362,14 @@ fun PostCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
+                .aspectRatio(if (isReelCard) 0.72f else 1f)
                 .clipToBounds()
                 .pointerInput(post.id, post.isLiked, post.isVideo, slides) {
                     detectTapGestures(
                         onTap = {
-                            if (!post.isVideo && slides.isNotEmpty()) {
+                            if (post.isVideo) {
+                                isMuted = !isMuted
+                            } else if (slides.isNotEmpty()) {
                                 val target = slides[pagerState.currentPage.coerceIn(0, slides.lastIndex)]
                                 zoomImageUrl = resolveUrl(target)
                             }
@@ -453,10 +388,29 @@ fun PostCard(
                 PicxoraVideoPlayer(
                     videoSource = resolveUrl(post.videoUrl),
                     posterSource = resolveUrl(post.gridThumbUrl),
-                    isPlaying = true,
+                    isPlaying = isVideoPlaying && !showOptionsSheet,
                     muted = isMuted,
                     cropFill = true,
                     modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(78.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.48f), Color.Transparent)
+                            )
+                        )
+                )
+                PostAuthorHeaderRow(
+                    post = post,
+                    resolveUrl = resolveUrl,
+                    onDarkOverlay = true,
+                    onAuthorClick = onAuthorClick,
+                    onOpenOptions = { showOptionsSheet = true },
+                    modifier = Modifier.align(Alignment.TopCenter)
                 )
                 Surface(
                     shape = CircleShape,
@@ -556,41 +510,83 @@ fun PostCard(
             }
         }
 
-        // Action Buttons Row
+        // Action Buttons Row with inline counts
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { onLikeToggle(post) }) {
-                Icon(
-                    imageVector = if (post.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    contentDescription = null,
-                    tint = if (post.isLiked) InstaPink else MaterialTheme.colorScheme.onSurface
-                )
-            }
-            IconButton(onClick = { onCommentClick(post) }) {
-                Icon(
-                    imageVector = Icons.Outlined.ChatBubbleOutline,
-                    contentDescription = strings.commentsTitle
-                )
-            }
-            if (onShareClick != null) {
-                IconButton(onClick = { onShareClick(post) }) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { onLikeToggle(post) }
+                ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.Send,
-                        contentDescription = "Share"
+                        imageVector = if (post.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = "Like",
+                        tint = if (post.isLiked) InstaPink else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(24.dp)
                     )
+                    if (!post.hideLikeCount && post.likesCount > 0) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = post.likesCount.toString(),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { onCommentClick(post) }
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ChatBubbleOutline,
+                        contentDescription = strings.commentsTitle,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    if (post.commentsCount > 0) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = post.commentsCount.toString(),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                if (onShareClick != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { onShareClick(post) }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.Send,
+                            contentDescription = "Share",
+                            modifier = Modifier.size(22.dp)
+                        )
+                        if (!post.hideShareCount && post.shareCount > 0) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = post.shareCount.toString(),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
             }
             Spacer(modifier = Modifier.weight(1f))
-            IconButton(onClick = { onBookmarkToggle(post) }) {
-                Icon(
-                    imageVector = if (post.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                    contentDescription = strings.savedTab
-                )
-            }
+            Icon(
+                imageVector = if (post.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                contentDescription = strings.savedTab,
+                modifier = Modifier
+                    .size(24.dp)
+                    .clickable { onBookmarkToggle(post) }
+            )
         }
 
         // Likes, Linkified Caption (#hashtag & @mention), Comments link & Timestamp
@@ -670,6 +666,100 @@ fun PostCard(
 
         Spacer(modifier = Modifier.height(8.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+    }
+}
+
+@Composable
+private fun PostAuthorHeaderRow(
+    post: PostDto,
+    resolveUrl: (String) -> String,
+    onDarkOverlay: Boolean,
+    onAuthorClick: (String) -> Unit,
+    onOpenOptions: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val primaryColor = if (onDarkOverlay) Color.White else MaterialTheme.colorScheme.onSurface
+    val secondaryColor = if (onDarkOverlay) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clickable { onAuthorClick(post.author.username) },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            UserAvatar(
+                imageUrl = resolveUrl(post.author.avatarUrl),
+                fallbackName = post.author.fullName,
+                size = 38.dp,
+                showRing = true
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = post.author.username,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = primaryColor
+                    )
+                    VerifiedBadge(
+                        isVerified = post.author.isVerified,
+                        verifiedTier = post.author.verifiedTier,
+                        size = 14.dp
+                    )
+                    if (post.isPinned) {
+                        Icon(
+                            imageVector = Icons.Default.PushPin,
+                            contentDescription = "Pinned",
+                            tint = if (onDarkOverlay) Color.White else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+                if (post.musicTitle.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = null,
+                            tint = if (onDarkOverlay) Color.White else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "${post.musicTitle} · ${post.musicArtist}".trim(' ', '·'),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = secondaryColor,
+                            maxLines = 1
+                        )
+                    }
+                } else if (post.location.isNotBlank()) {
+                    Text(
+                        text = post.location,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = secondaryColor
+                    )
+                }
+            }
+        }
+
+        IconButton(onClick = onOpenOptions) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = "Options",
+                tint = secondaryColor
+            )
+        }
     }
 }
 
