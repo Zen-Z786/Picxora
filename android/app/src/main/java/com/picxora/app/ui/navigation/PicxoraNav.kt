@@ -39,6 +39,7 @@ import com.picxora.app.data.local.AppLanguage
 import com.picxora.app.data.local.BackendMode
 import com.picxora.app.data.local.FirebaseConfig
 import com.picxora.app.data.model.LiveStreamDto
+import com.picxora.app.data.model.PostDto
 import com.picxora.app.data.model.UserDto
 import com.picxora.app.i18n.LocalStrings
 import com.picxora.app.media.editor.StudioMode
@@ -103,6 +104,7 @@ fun PicxoraMainShell(
     var showCreateMenu by remember { mutableStateOf(false) }
     var pendingStoryUri by remember { mutableStateOf<Uri?>(null) }
     var watchingLiveStream by remember { mutableStateOf<LiveStreamDto?>(null) }
+    var selectedFeedReel by remember { mutableStateOf<PostDto?>(null) }
 
     LaunchedEffect(currentUser.id) {
         chatViewModel.startCallObserver()
@@ -247,7 +249,10 @@ fun PicxoraMainShell(
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null
-                                        ) { navigateBottomTab(route) },
+                                        ) {
+                                            if (route == Routes.REELS) selectedFeedReel = null
+                                            navigateBottomTab(route)
+                                        },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Box(
@@ -389,7 +394,11 @@ fun PicxoraMainShell(
                         navController.navigate(Routes.LIVE)
                     },
                     onClearStatusBanner = feedViewModel::clearStatusBanner,
-                    isFeedActive = currentRoute == Routes.FEED
+                    isFeedActive = currentRoute == Routes.FEED && watchingLiveStream == null && !showCreateMenu && pendingStoryUri == null,
+                    onOpenReelFromFeed = { tappedReel ->
+                        selectedFeedReel = tappedReel
+                        navigateBottomTab(Routes.REELS)
+                    }
                 )
             }
 
@@ -415,8 +424,9 @@ fun PicxoraMainShell(
                     onAddComment = { body -> feedViewModel.addComment(body) },
                     onDeleteComment = feedViewModel::deleteComment,
                     onRefreshWithScope = { sc -> feedViewModel.loadReels(sc) },
-                    isScreenActive = currentRoute == Routes.REELS,
+                    isScreenActive = currentRoute == Routes.REELS && watchingLiveStream == null && !showCreateMenu && pendingStoryUri == null,
                     onRecordShare = feedViewModel::recordShare,
+                    initialReel = selectedFeedReel,
                     onHashtagClick = { tag ->
                         exploreViewModel.updateQuery(tag)
                         navigateBottomTab(Routes.EXPLORE)

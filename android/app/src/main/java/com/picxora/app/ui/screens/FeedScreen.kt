@@ -100,7 +100,8 @@ fun FeedScreen(
     },
     onWatchLiveStream: (LiveStreamDto) -> Unit = {},
     onClearStatusBanner: () -> Unit = {},
-    isFeedActive: Boolean = true
+    isFeedActive: Boolean = true,
+    onOpenReelFromFeed: (PostDto) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val currentUserId = currentUser.id
@@ -108,6 +109,7 @@ fun FeedScreen(
     var pendingStoryUri by remember { mutableStateOf<Uri?>(null) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var shareTargetPost by remember { mutableStateOf<PostDto?>(null) }
+    var isFeedVideoMuted by remember { mutableStateOf(false) }
 
     val storyPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -464,7 +466,16 @@ fun FeedScreen(
                                 onToggleHideCountsClick = onToggleHideCounts,
                                 onSaveToCollectionClick = onSaveToCollection,
                                 onReportPostClick = onReportPost,
-                                isVideoPlaying = isFeedActive && (activeVideoPostId == null || activeVideoPostId == post.id)
+                                isVideoPlaying = isFeedActive &&
+                                    syncedActiveGroup == null &&
+                                    pendingStoryUri == null &&
+                                    !showNotificationsSheet &&
+                                    uiState.commentsState.post == null &&
+                                    shareTargetPost == null &&
+                                    (activeVideoPostId == null || activeVideoPostId == post.id),
+                                isVideoMuted = isFeedVideoMuted,
+                                onToggleVideoMute = { isFeedVideoMuted = !isFeedVideoMuted },
+                                onReelClick = onOpenReelFromFeed
                             )
                         }
                     }

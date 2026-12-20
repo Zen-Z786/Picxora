@@ -26,6 +26,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -37,6 +39,32 @@ import com.picxora.app.R
 import com.picxora.app.data.local.ImageCompressor
 import com.picxora.app.media.MediaCacheManager
 import kotlinx.coroutines.delay
+import java.lang.ref.WeakReference
+
+private object PicxoraVideoFocusCoordinator {
+    @Volatile
+    private var activePlayerRef: WeakReference<ExoPlayer>? = null
+
+    @Synchronized
+    fun claimFocus(player: ExoPlayer) {
+        val prev = activePlayerRef?.get()
+        if (prev != null && prev !== player) {
+            runCatching {
+                prev.playWhenReady = false
+                prev.pause()
+                prev.volume = 0f
+            }
+        }
+        activePlayerRef = WeakReference(player)
+    }
+
+    @Synchronized
+    fun releaseFocus(player: ExoPlayer) {
+        if (activePlayerRef?.get() === player) {
+            activePlayerRef = null
+        }
+    }
+}
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -63,9 +91,14 @@ fun PicxoraVideoPlayer(
     val currentOnCompleted by rememberUpdatedState(onCompleted)
 
     val exoPlayer = remember(videoSource) {
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(MediaCacheManager.buildCachedMediaSourceFactory(context))
             .setLoadControl(MediaCacheManager.createLowLatencyLoadControl())
+            .setAudioAttributes(audioAttrs, true)
             .build()
             .apply {
                 setMediaItem(MediaItem.fromUri(videoSource))
@@ -102,6 +135,11 @@ fun PicxoraVideoPlayer(
 
     LaunchedEffect(exoPlayer, isPlaying, muted, isLifecycleResumed) {
         val activePlay = isPlaying && isLifecycleResumed
+        if (activePlay) {
+            PicxoraVideoFocusCoordinator.claimFocus(exoPlayer)
+        } else {
+            PicxoraVideoFocusCoordinator.releaseFocus(exoPlayer)
+        }
         exoPlayer.playWhenReady = activePlay
         if (!activePlay) {
             exoPlayer.pause()
@@ -144,6 +182,7 @@ fun PicxoraVideoPlayer(
         }
         exoPlayer.addListener(listener)
         onDispose {
+            PicxoraVideoFocusCoordinator.releaseFocus(exoPlayer)
             exoPlayer.removeListener(listener)
             exoPlayer.stop()
             exoPlayer.release()

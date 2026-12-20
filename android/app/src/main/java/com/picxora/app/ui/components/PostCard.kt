@@ -81,7 +81,10 @@ fun PostCard(
     onToggleHideCountsClick: ((PostDto) -> Unit)? = null,
     onSaveToCollectionClick: ((PostDto, String) -> Unit)? = null,
     onReportPostClick: ((PostDto, String) -> Unit)? = null,
-    isVideoPlaying: Boolean = true
+    isVideoPlaying: Boolean = true,
+    isVideoMuted: Boolean? = null,
+    onToggleVideoMute: (() -> Unit)? = null,
+    onReelClick: ((PostDto) -> Unit)? = null
 ) {
     val strings = LocalStrings.current
     val isOwner = currentUserId == post.author.id
@@ -357,18 +360,26 @@ fun PostCard(
             if (post.mediaList.isNotEmpty()) post.mediaList else listOf(post.imageUrl)
         }
         val pagerState = rememberPagerState(pageCount = { slides.size })
-        var isMuted by remember(post.id) { mutableStateOf(true) }
+        var localMuted by remember(post.id) { mutableStateOf(false) }
+        val isMuted = isVideoMuted ?: localMuted
+        val toggleMute: () -> Unit = {
+            if (onToggleVideoMute != null) onToggleVideoMute() else localMuted = !localMuted
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(if (isReelCard) 0.72f else 1f)
                 .clipToBounds()
-                .pointerInput(post.id, post.isLiked, post.isVideo, slides) {
+                .pointerInput(post.id, post.isLiked, post.isVideo, slides, onReelClick) {
                     detectTapGestures(
                         onTap = {
                             if (post.isVideo) {
-                                isMuted = !isMuted
+                                if (onReelClick != null) {
+                                    onReelClick(post)
+                                } else {
+                                    toggleMute()
+                                }
                             } else if (slides.isNotEmpty()) {
                                 val target = slides[pagerState.currentPage.coerceIn(0, slides.lastIndex)]
                                 zoomImageUrl = resolveUrl(target)
@@ -418,7 +429,7 @@ fun PostCard(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(12.dp)
-                        .clickable { isMuted = !isMuted }
+                        .clickable { toggleMute() }
                 ) {
                     Icon(
                         imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,

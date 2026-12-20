@@ -102,21 +102,40 @@ fun ReelsScreen(
     isScreenActive: Boolean = true,
     onRecordShare: (PostDto) -> Unit = {},
     onHashtagClick: (String) -> Unit = {},
-    onUseAudio: (title: String, artist: String, url: String) -> Unit = { _, _, _ -> }
+    onUseAudio: (title: String, artist: String, url: String) -> Unit = { _, _, _ -> },
+    initialReel: PostDto? = null
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
-    val reels = uiState.reelsPosts
+    val reels = remember(uiState.reelsPosts, initialReel) {
+        if (initialReel == null) {
+            uiState.reelsPosts
+        } else if (uiState.reelsPosts.any { it.id == initialReel.id }) {
+            uiState.reelsPosts
+        } else {
+            listOf(initialReel) + uiState.reelsPosts
+        }
+    }
     val pagerState = rememberPagerState(pageCount = { reels.size })
     var reelsScope by remember { mutableStateOf("discover") }
     var optionsTargetPost by remember { mutableStateOf<PostDto?>(null) }
     var captionTargetPost by remember { mutableStateOf<PostDto?>(null) }
     var audioTargetPost by remember { mutableStateOf<PostDto?>(null) }
+    var pendingScrollReelId by remember(initialReel?.id) { mutableStateOf(initialReel?.id) }
 
     LaunchedEffect(reelsScope) {
         onRefreshWithScope(reelsScope)
+    }
+
+    LaunchedEffect(pendingScrollReelId, reels) {
+        val targetId = pendingScrollReelId ?: return@LaunchedEffect
+        val idx = reels.indexOfFirst { it.id == targetId }
+        if (idx >= 0) {
+            pagerState.scrollToPage(idx)
+            pendingScrollReelId = null
+        }
     }
 
     optionsTargetPost?.let { target ->
