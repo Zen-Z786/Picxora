@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.PrivacyTip
-import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,7 +35,6 @@ import com.picxora.app.data.model.InsightsSummaryDto
 import com.picxora.app.data.model.UserDto
 import com.picxora.app.data.model.UserSummaryDto
 import com.picxora.app.i18n.LocalStrings
-import com.picxora.app.ui.components.BackendConfigFields
 import com.picxora.app.ui.components.InsightsDashboardDialog
 import com.picxora.app.ui.components.UserAvatar
 import com.picxora.app.ui.components.VerifiedBadge
@@ -383,39 +381,6 @@ fun SettingsScreen(
                             )
                         }
                     }
-                }
-            }
-
-            Text(
-                text = strings.connectionSection,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold
-            )
-
-            ElevatedCard(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Storage, contentDescription = null)
-                        Spacer(Modifier.width(10.dp))
-                        Text(strings.connectionSection, fontWeight = FontWeight.SemiBold)
-                    }
-                    BackendConfigFields(
-                        backendMode = backendMode,
-                        baseUrl = currentBaseUrl,
-                        firebaseConfig = firebaseConfig,
-                        isFirebaseBundled = isFirebaseBundled,
-                        onSave = onBackendSave
-                    )
                 }
             }
 

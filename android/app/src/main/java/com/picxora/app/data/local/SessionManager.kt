@@ -53,9 +53,7 @@ class SessionManager(context: Context) {
     )
     val baseUrl: StateFlow<String> = _baseUrl.asStateFlow()
 
-    private val _backendMode = MutableStateFlow(
-        BackendMode.fromCode(prefs.getString(KEY_BACKEND_MODE, BackendMode.FIREBASE.code))
-    )
+    private val _backendMode = MutableStateFlow(BackendMode.FIREBASE)
     val backendMode: StateFlow<BackendMode> = _backendMode.asStateFlow()
 
     private val _firebaseConfig = MutableStateFlow(loadFirebaseConfig())
