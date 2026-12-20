@@ -70,7 +70,6 @@ dependencies {
     implementation(libs.media3.transformer)
     implementation(libs.media3.effect)
     implementation(libs.media3.common)
-    implementation(libs.stream.webrtc.android)
     debugImplementation(libs.androidx.ui.tooling)
 }
 

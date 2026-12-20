@@ -33,6 +33,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.picxora.app.CallActivity
 import com.picxora.app.PicxoraApp
 import com.picxora.app.data.local.AppLanguage
 import com.picxora.app.data.local.BackendMode
@@ -97,6 +98,7 @@ fun PicxoraMainShell(
     val exploreState by exploreViewModel.uiState.collectAsState()
     val createPostState by createPostViewModel.uiState.collectAsState()
     val activeCall by chatViewModel.activeCall.collectAsState()
+    var launchedCallId by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     var showCreateMenu by remember { mutableStateOf(false) }
     var pendingStoryUri by remember { mutableStateOf<Uri?>(null) }
@@ -104,6 +106,31 @@ fun PicxoraMainShell(
 
     LaunchedEffect(currentUser.id) {
         chatViewModel.startCallObserver()
+    }
+
+    LaunchedEffect(activeCall, currentUser.id) {
+        val call = activeCall
+        if (call == null) {
+            launchedCallId = null
+        } else {
+            val isCaller = call.callerId == currentUser.id
+            val shouldOpenCallActivity = isCaller || call.status == "connected"
+            if (shouldOpenCallActivity && launchedCallId != call.id) {
+                launchedCallId = call.id
+                val partnerName = if (isCaller) call.calleeName else call.callerName
+                val partnerAvatar = resolveUrl(if (isCaller) call.calleeAvatar else call.callerAvatar)
+                context.startActivity(
+                    CallActivity.createIntent(
+                        context = context,
+                        callId = call.id,
+                        isCaller = isCaller,
+                        isVideo = call.callType == "video",
+                        partnerName = partnerName,
+                        partnerAvatar = partnerAvatar
+                    )
+                )
+            }
+        }
     }
 
     LaunchedEffect(feedState.statusBanner) {
@@ -760,14 +787,16 @@ fun PicxoraMainShell(
     }
 
     activeCall?.let { call ->
-        CallOverlayDialog(
-            call = call,
-            currentUserId = currentUser.id,
-            resolveUrl = resolveUrl,
-            onAccept = chatViewModel::answerCall,
-            onDecline = chatViewModel::declineCall,
-            onEnd = chatViewModel::endCall
-        )
+        if (call.callerId != currentUser.id && call.status == "ringing") {
+            CallOverlayDialog(
+                call = call,
+                currentUserId = currentUser.id,
+                resolveUrl = { resolveUrl(it.orEmpty()) },
+                onAccept = chatViewModel::answerCall,
+                onDecline = chatViewModel::declineCall,
+                onEnd = chatViewModel::endCall
+            )
+        }
     }
     }
 }

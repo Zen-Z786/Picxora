@@ -756,6 +756,531 @@ async function handlePublicUpload(request, env, url) {
   });
 }
 
+function renderCallHtml() {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>Picxora Call</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #090b12; color: #fff; font-family: system-ui, -apple-system, sans-serif; }
+    .stage { position: relative; width: 100%; height: 100%; background: radial-gradient(circle at 50% 28%, #1c1836 0%, #090b12 72%); overflow: hidden; }
+    #remoteVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: transparent; display: none; }
+    #remoteVideo.active { display: block; }
+    .wait-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; }
+    .wait-center.hidden { display: none; }
+    .avatar { width: 106px; height: 106px; border-radius: 50%; background: linear-gradient(135deg, #833ab4, #e1306c, #f59e0b); display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: 800; color: #fff; overflow: hidden; border: 3px solid rgba(255,255,255,0.28); box-shadow: 0 12px 36px rgba(0,0,0,0.45); }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .name { font-size: 24px; font-weight: 700; letter-spacing: -0.2px; }
+    .status { font-size: 14px; color: rgba(255,255,255,0.78); }
+    .top-bar { position: absolute; top: 14px; left: 14px; right: 128px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; z-index: 20; pointer-events: none; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; background: rgba(0,0,0,0.48); backdrop-filter: blur(8px); font-size: 12px; font-weight: 600; }
+    .pill.ns { background: rgba(6, 95, 70, 0.78); color: #d1fae5; font-size: 11px; }
+    .reconnect-banner { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 10px 18px; border-radius: 999px; background: rgba(180, 83, 9, 0.92); color: #fff; font-size: 14px; font-weight: 700; letter-spacing: 0.2px; z-index: 28; display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.45); backdrop-filter: blur(8px); }
+    .reconnect-banner.show { display: inline-flex; align-items: center; gap: 8px; }
+    .pip-wrap { position: absolute; top: 14px; right: 14px; width: 104px; height: 150px; border-radius: 16px; overflow: hidden; border: 1.5px solid rgba(255,255,255,0.45); background: #000; z-index: 25; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
+    .pip-wrap.hidden { display: none; }
+    #localVideo { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    #localVideo.back { transform: none; }
+    .controls { position: absolute; left: 0; right: 0; bottom: 24px; display: flex; justify-content: space-evenly; align-items: center; padding: 0 8px; z-index: 30; }
+    .btn-col { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+    .btn { width: 48px; height: 48px; border-radius: 50%; border: none; background: rgba(255,255,255,0.16); color: #fff; font-size: 18px; display: flex; align-items: center; justify-content: center; cursor: pointer; backdrop-filter: blur(10px); }
+    .btn svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .btn.active { background: #fff; color: #111; }
+    .btn.end { background: #ef4444; color: #fff; }
+    .lbl { font-size: 10.5px; color: rgba(255,255,255,0.9); font-weight: 500; }
+    body.pip-mode .top-bar, body.pip-mode .controls, body.pip-mode .pip-wrap { display: none !important; }
+    body.pip-mode .avatar { width: 56px; height: 56px; font-size: 22px; }
+    body.pip-mode .name { font-size: 14px; }
+    body.pip-mode .status { font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <video id="remoteVideo" autoplay playsinline></video>
+    <div id="waitCenter" class="wait-center">
+      <div id="avatarBox" class="avatar"></div>
+      <div id="partnerNameEl" class="name">Picxora Call</div>
+      <div id="statusText" class="status">Connecting...</div>
+    </div>
+
+    <div class="top-bar">
+      <div id="callBadge" class="pill">Picxora Call</div>
+      <div id="topTimer" class="pill" style="display:none;">00:00</div>
+      <div class="pill ns">Echo Cancel · Noise Suppress · Auto Gain</div>
+    </div>
+
+    <div id="reconnectBanner" class="reconnect-banner">Reconnecting...</div>
+
+    <div id="pipWrap" class="pip-wrap hidden">
+      <video id="localVideo" autoplay playsinline muted></video>
+    </div>
+
+    <div class="controls">
+      <div class="btn-col">
+        <button id="muteBtn" class="btn" aria-label="Mute">🎙️</button>
+        <span id="muteLbl" class="lbl">Mute</span>
+      </div>
+      <div class="btn-col">
+        <button id="speakerBtn" class="btn" aria-label="Speaker">🔊</button>
+        <span class="lbl">Speaker</span>
+      </div>
+      <div id="camCol" class="btn-col">
+        <button id="camBtn" class="btn" aria-label="Camera">📹</button>
+        <span id="camLbl" class="lbl">Camera</span>
+      </div>
+      <div id="flipCol" class="btn-col">
+        <button id="flipBtn" class="btn" aria-label="Flip">🔄</button>
+        <span class="lbl">Flip</span>
+      </div>
+      <div id="screenCol" class="btn-col">
+        <button id="screenBtn" class="btn" aria-label="Share Screen">
+          <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M12 7v6M9.5 9.5 12 7l2.5 2.5"/></svg>
+        </button>
+        <span id="screenLbl" class="lbl">Share</span>
+      </div>
+      <div class="btn-col">
+        <button id="endBtn" class="btn end" aria-label="End">📵</button>
+        <span class="lbl">End</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const callId = params.get("callId") || "";
+    const isCaller = params.get("isCaller") === "1";
+    const isVideo = params.get("isVideo") === "1";
+    const partnerName = params.get("partnerName") || "Picxora User";
+    const partnerAvatar = params.get("partnerAvatar") || "";
+
+    const remoteVideo = document.getElementById("remoteVideo");
+    const localVideo = document.getElementById("localVideo");
+    const waitCenter = document.getElementById("waitCenter");
+    const avatarBox = document.getElementById("avatarBox");
+    const partnerNameEl = document.getElementById("partnerNameEl");
+    const statusText = document.getElementById("statusText");
+    const callBadge = document.getElementById("callBadge");
+    const topTimer = document.getElementById("topTimer");
+    const reconnectBanner = document.getElementById("reconnectBanner");
+    const pipWrap = document.getElementById("pipWrap");
+    const muteBtn = document.getElementById("muteBtn");
+    const muteLbl = document.getElementById("muteLbl");
+    const speakerBtn = document.getElementById("speakerBtn");
+    const camCol = document.getElementById("camCol");
+    const camBtn = document.getElementById("camBtn");
+    const camLbl = document.getElementById("camLbl");
+    const flipCol = document.getElementById("flipCol");
+    const flipBtn = document.getElementById("flipBtn");
+    const screenCol = document.getElementById("screenCol");
+    const screenBtn = document.getElementById("screenBtn");
+    const screenLbl = document.getElementById("screenLbl");
+    const endBtn = document.getElementById("endBtn");
+
+    partnerNameEl.textContent = partnerName;
+    callBadge.textContent = isVideo ? "Picxora Video Call" : "Picxora Voice Call";
+    if (partnerAvatar) {
+      const img = document.createElement("img");
+      img.src = partnerAvatar;
+      img.onerror = () => { avatarBox.textContent = (partnerName[0] || "P").toUpperCase(); };
+      avatarBox.appendChild(img);
+    } else {
+      avatarBox.textContent = (partnerName[0] || "P").toUpperCase();
+    }
+
+    if (!isVideo) {
+      camCol.style.display = "none";
+      flipCol.style.display = "none";
+      screenCol.style.display = "none";
+    }
+
+    let pc = null;
+    let localStream = null;
+    let cameraTrack = null;
+    let screenStream = null;
+    let screenCanvas = null;
+    let screenCtx = null;
+    let isScreenSharing = false;
+    let screenImgBusy = false;
+    const remoteStream = new MediaStream();
+    remoteVideo.srcObject = remoteStream;
+    remoteVideo.muted = false;
+    remoteVideo.volume = 1.0;
+    let pendingCandidates = [];
+    let pendingOffer = null;
+    let pendingAnswer = null;
+    let isMuted = false;
+    let isSpeaker = isVideo;
+    let isCamOff = false;
+    let facingMode = "user";
+    let connectedSince = 0;
+    let timerIv = null;
+
+    if (isSpeaker) speakerBtn.classList.add("active");
+
+    function startTimer() {
+      if (timerIv) return;
+      connectedSince = Date.now();
+      topTimer.style.display = "inline-flex";
+      timerIv = setInterval(() => {
+        const sec = Math.max(0, Math.floor((Date.now() - connectedSince) / 1000));
+        const mm = String(Math.floor(sec / 60)).padStart(2, "0");
+        const ss = String(sec % 60).padStart(2, "0");
+        const fmt = mm + ":" + ss;
+        topTimer.textContent = fmt;
+        if (!remoteVideo.classList.contains("active")) {
+          statusText.textContent = fmt;
+        }
+      }, 1000);
+    }
+
+    async function loadIceServers() {
+      const fallback = [
+        { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }
+      ];
+      try {
+        const res = await fetch("/turn-credentials");
+        if (!res.ok) return fallback;
+        const data = await res.json();
+        return (data.iceServers || []).concat(fallback);
+      } catch {
+        return fallback;
+      }
+    }
+
+    async function tuneSenderBitrate(sender) {
+      if (!sender || !sender.getParameters || !sender.setParameters || !sender.track) return;
+      try {
+        const params = sender.getParameters();
+        if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+        if (sender.track.kind === "video") {
+          params.encodings[0].maxBitrate = 1800000;
+          params.encodings[0].maxFramerate = 30;
+          params.degradationPreference = "maintain-framerate";
+        } else if (sender.track.kind === "audio") {
+          params.encodings[0].maxBitrate = 64000;
+        }
+        await sender.setParameters(params);
+      } catch {}
+    }
+
+    async function acquireLocalMedia() {
+      const audioCfg = {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        sampleRate: { ideal: 48000 },
+        channelCount: { ideal: 1 }
+      };
+      const primary = {
+        audio: audioCfg,
+        video: isVideo ? {
+          facingMode: { ideal: facingMode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30, max: 30 }
+        } : false
+      };
+      try {
+        return await navigator.mediaDevices.getUserMedia(primary);
+      } catch {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          video: isVideo ? { facingMode: { ideal: facingMode } } : false
+        });
+      }
+    }
+
+    async function initCall() {
+      try {
+        const iceServers = await loadIceServers();
+        localStream = await acquireLocalMedia();
+        cameraTrack = localStream.getVideoTracks()[0] || null;
+        if (isVideo && cameraTrack) {
+          localVideo.srcObject = localStream;
+          localVideo.play().catch(() => {});
+          pipWrap.classList.remove("hidden");
+        }
+
+        pc = new RTCPeerConnection({ iceServers, iceCandidatePoolSize: 6 });
+        localStream.getTracks().forEach(track => {
+          const sender = pc.addTrack(track, localStream);
+          tuneSenderBitrate(sender);
+        });
+
+        pc.onicecandidate = (ev) => {
+          if (ev.candidate && window.PicxoraCallBridge) {
+            window.PicxoraCallBridge.sendCandidate(
+              ev.candidate.sdpMid || "0",
+              ev.candidate.sdpMLineIndex ?? 0,
+              ev.candidate.candidate
+            );
+          }
+        };
+
+        pc.ontrack = (ev) => {
+          if (ev.track) {
+            const exists = remoteStream.getTracks().some(t => t.id === ev.track.id);
+            if (!exists) remoteStream.addTrack(ev.track);
+            ev.track.onunmute = () => {
+              remoteVideo.play().catch(() => {});
+              if (ev.track.kind === "video") {
+                remoteVideo.classList.add("active");
+                waitCenter.classList.add("hidden");
+              }
+            };
+          }
+          remoteVideo.srcObject = remoteStream;
+          remoteVideo.muted = false;
+          remoteVideo.volume = 1.0;
+          remoteVideo.play().catch(() => {});
+          if (remoteStream.getVideoTracks().length > 0 && (isVideo || (ev.track && ev.track.kind === "video"))) {
+            remoteVideo.classList.add("active");
+            waitCenter.classList.add("hidden");
+          }
+        };
+
+        let reconnectRestartTimer = null;
+        const updateConnUi = () => {
+          const st = pc.iceConnectionState;
+          const cst = pc.connectionState;
+          if (st === "connected" || st === "completed" || cst === "connected") {
+            reconnectBanner.classList.remove("show");
+            if (reconnectRestartTimer) { clearTimeout(reconnectRestartTimer); reconnectRestartTimer = null; }
+            startTimer();
+            if (window.PicxoraCallBridge) window.PicxoraCallBridge.onCallStatus("connected");
+          } else if (st === "disconnected" || st === "failed" || cst === "disconnected" || cst === "failed") {
+            statusText.textContent = "Reconnecting...";
+            reconnectBanner.classList.add("show");
+            if (st === "failed" || cst === "failed") {
+              pc.restartIce && pc.restartIce();
+            } else if (!reconnectRestartTimer) {
+              reconnectRestartTimer = setTimeout(() => {
+                if (pc && (pc.iceConnectionState === "disconnected" || pc.connectionState === "disconnected")) {
+                  pc.restartIce && pc.restartIce();
+                }
+              }, 2200);
+            }
+          } else if (st === "checking" || cst === "connecting") {
+            statusText.textContent = isCaller && !connectedSince ? "Ringing..." : "Connecting...";
+          }
+        };
+        pc.oniceconnectionstatechange = updateConnUi;
+        pc.onconnectionstatechange = updateConnUi;
+
+        if (window.PicxoraCallBridge) {
+          window.PicxoraCallBridge.onPageReady();
+        }
+
+        if (isCaller) {
+          const offer = await pc.createOffer({
+            offerToReceiveAudio: true,
+            offerToReceiveVideo: isVideo
+          });
+          await pc.setLocalDescription(offer);
+          if (window.PicxoraCallBridge) {
+            window.PicxoraCallBridge.sendOffer(offer.sdp);
+          }
+          statusText.textContent = "Ringing...";
+        } else if (pendingOffer) {
+          const sdp = pendingOffer;
+          pendingOffer = null;
+          await window.onRemoteOffer(sdp);
+        }
+        if (pendingAnswer) {
+          const ans = pendingAnswer;
+          pendingAnswer = null;
+          await window.onRemoteAnswer(ans);
+        }
+      } catch (err) {
+        statusText.textContent = "Media error: " + (err && err.message ? err.message : err);
+      }
+    }
+
+    async function flushCandidates() {
+      if (!pc || !pc.remoteDescription) return;
+      const list = pendingCandidates.splice(0);
+      for (const c of list) {
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(c));
+        } catch {}
+      }
+    }
+
+    window.onRemoteOffer = async (sdp) => {
+      if (!sdp) return;
+      if (!pc) { pendingOffer = sdp; return; }
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: "offer", sdp }));
+        await flushCandidates();
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        if (window.PicxoraCallBridge) {
+          window.PicxoraCallBridge.sendAnswer(answer.sdp);
+        }
+      } catch {}
+    };
+
+    window.onRemoteAnswer = async (sdp) => {
+      if (!sdp) return;
+      if (!pc) { pendingAnswer = sdp; return; }
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: "answer", sdp }));
+        await flushCandidates();
+      } catch {}
+    };
+
+    window.onRemoteCandidate = async (sdpMid, sdpMLineIndex, candidate) => {
+      const obj = { sdpMid, sdpMLineIndex, candidate };
+      if (!pc || !pc.remoteDescription) {
+        pendingCandidates.push(obj);
+        return;
+      }
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(obj));
+      } catch {}
+    };
+
+    window.setPipMode = (pip) => {
+      document.body.classList.toggle("pip-mode", !!pip);
+    };
+
+    muteBtn.onclick = () => {
+      isMuted = !isMuted;
+      if (localStream) {
+        localStream.getAudioTracks().forEach(t => { t.enabled = !isMuted; });
+      }
+      muteBtn.classList.toggle("active", isMuted);
+      muteBtn.textContent = isMuted ? "🔇" : "🎙️";
+      muteLbl.textContent = isMuted ? "Unmute" : "Mute";
+    };
+
+    speakerBtn.onclick = () => {
+      isSpeaker = !isSpeaker;
+      speakerBtn.classList.toggle("active", isSpeaker);
+      if (window.PicxoraCallBridge) window.PicxoraCallBridge.setSpeaker(isSpeaker);
+    };
+
+    camBtn.onclick = () => {
+      isCamOff = !isCamOff;
+      if (localStream) {
+        localStream.getVideoTracks().forEach(t => { t.enabled = !isCamOff; });
+      }
+      camBtn.classList.toggle("active", isCamOff);
+      camLbl.textContent = isCamOff ? "Cam Off" : "Camera";
+      pipWrap.classList.toggle("hidden", isCamOff);
+    };
+
+    flipBtn.onclick = async () => {
+      if (!isVideo || !pc || !localStream || isScreenSharing) return;
+      facingMode = facingMode === "user" ? "environment" : "user";
+      try {
+        const nextStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { exact: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        });
+        const newTrack = nextStream.getVideoTracks()[0];
+        if (newTrack) {
+          cameraTrack = newTrack;
+          const sender = pc.getSenders().find(s => s.track && s.track.kind === "video");
+          if (sender) {
+            await sender.replaceTrack(newTrack);
+            tuneSenderBitrate(sender);
+          }
+          localStream.getVideoTracks().forEach(t => { t.stop(); localStream.removeTrack(t); });
+          localStream.addTrack(newTrack);
+          localVideo.srcObject = localStream;
+          localVideo.classList.toggle("back", facingMode === "environment");
+        }
+      } catch {}
+    };
+
+    window.onNativeScreenFrame = (b64) => {
+      if (!b64 || screenImgBusy) return;
+      screenImgBusy = true;
+      const img = new Image();
+      img.onload = async () => {
+        try {
+          if (!screenCanvas) {
+            screenCanvas = document.createElement("canvas");
+            screenCanvas.width = img.width || 720;
+            screenCanvas.height = img.height || 1280;
+            screenCtx = screenCanvas.getContext("2d");
+          } else if (screenCanvas.width !== img.width || screenCanvas.height !== img.height) {
+            screenCanvas.width = img.width;
+            screenCanvas.height = img.height;
+          }
+          screenCtx.drawImage(img, 0, 0, screenCanvas.width, screenCanvas.height);
+          if (!isScreenSharing && pc) {
+            isScreenSharing = true;
+            screenStream = screenCanvas.captureStream(15);
+            const screenTrack = screenStream.getVideoTracks()[0];
+            if (screenTrack) {
+              const sender = pc.getSenders().find(s => s.track && s.track.kind === "video");
+              if (sender) {
+                await sender.replaceTrack(screenTrack);
+                tuneSenderBitrate(sender);
+              }
+              localVideo.srcObject = screenStream;
+              localVideo.classList.add("back");
+              pipWrap.classList.remove("hidden");
+            }
+            screenBtn.classList.add("active");
+            screenLbl.textContent = "Stop";
+            callBadge.textContent = "Sharing Screen";
+          }
+        } catch {}
+        screenImgBusy = false;
+      };
+      img.onerror = () => { screenImgBusy = false; };
+      img.src = b64.startsWith("data:") ? b64 : ("data:image/jpeg;base64," + b64);
+    };
+
+    window.onNativeScreenStopped = async () => {
+      isScreenSharing = false;
+      screenBtn.classList.remove("active");
+      screenLbl.textContent = "Share";
+      callBadge.textContent = isVideo ? "Picxora Video Call" : "Picxora Voice Call";
+      try {
+        if (screenStream) {
+          screenStream.getTracks().forEach(t => t.stop());
+          screenStream = null;
+        }
+        if (pc && cameraTrack) {
+          cameraTrack.enabled = !isCamOff;
+          const sender = pc.getSenders().find(s => s.track && s.track.kind === "video");
+          if (sender) {
+            await sender.replaceTrack(cameraTrack);
+            tuneSenderBitrate(sender);
+          }
+          localVideo.srcObject = localStream;
+          localVideo.classList.toggle("back", facingMode === "environment");
+          pipWrap.classList.toggle("hidden", isCamOff);
+        }
+      } catch {}
+    };
+
+    screenBtn.onclick = () => {
+      if (!isVideo) return;
+      if (window.PicxoraCallBridge && window.PicxoraCallBridge.toggleScreenShare) {
+        window.PicxoraCallBridge.toggleScreenShare(!isScreenSharing);
+      }
+    };
+
+    endBtn.onclick = () => {
+      try { screenStream && screenStream.getTracks().forEach(t => t.stop()); } catch {}
+      try { localStream && localStream.getTracks().forEach(t => t.stop()); } catch {}
+      try { pc && pc.close(); } catch {}
+      if (window.PicxoraCallBridge) window.PicxoraCallBridge.endCall();
+    };
+
+    initCall();
+  </script>
+</body>
+</html>`;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -766,6 +1291,12 @@ export default {
 
     if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : renderAdminHtml(url.origin, env), {
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
+      });
+    }
+
+    if (url.pathname === "/call" && (request.method === "GET" || request.method === "HEAD")) {
+      return new Response(request.method === "HEAD" ? null : renderCallHtml(), {
         headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
       });
     }

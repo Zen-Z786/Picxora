@@ -9,6 +9,12 @@ import com.picxora.app.data.remote.RetrofitClient
 import com.picxora.app.data.repository.FirebasePicxoraRepository
 import com.picxora.app.data.repository.PicxoraRepository
 import com.picxora.app.data.repository.RemotePicxoraRepository
+import com.picxora.app.media.CallNotificationHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 class PicxoraApp : Application() {
     lateinit var sessionManager: SessionManager
@@ -19,6 +25,7 @@ class PicxoraApp : Application() {
 
     private lateinit var firebaseRepo: FirebasePicxoraRepository
     private lateinit var remoteRepo: RemotePicxoraRepository
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -26,6 +33,27 @@ class PicxoraApp : Application() {
         retrofitClient = RetrofitClient(sessionManager)
         firebaseRepo = FirebasePicxoraRepository(this, sessionManager)
         remoteRepo = RemotePicxoraRepository(this, retrofitClient)
+        CallNotificationHelper.ensureChannels(this)
+        startIncomingCallNotificationObserver()
+    }
+
+    private fun startIncomingCallNotificationObserver() {
+        appScope.launch {
+            sessionManager.currentUser.collectLatest { me ->
+                if (me == null || !isFirebaseReady() || sessionManager.backendMode.value != BackendMode.FIREBASE) {
+                    CallNotificationHelper.cancelIncomingCallNotification(this@PicxoraApp)
+                    return@collectLatest
+                }
+                firebaseRepo.observeActiveCall().collectLatest { call ->
+                    val myUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty().ifBlank { me.id }
+                    if (call != null && call.calleeId == myUid && call.status == "ringing") {
+                        CallNotificationHelper.showIncomingCallNotification(this@PicxoraApp, call)
+                    } else {
+                        CallNotificationHelper.cancelIncomingCallNotification(this@PicxoraApp)
+                    }
+                }
+            }
+        }
     }
 
     fun repository(): PicxoraRepository =
