@@ -337,6 +337,15 @@ class FeedViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun recordShare(post: PostDto) {
+        replacePost(post.copy(shareCount = post.shareCount + 1))
+        viewModelScope.launch {
+            runCatching {
+                app.repository().sharePostCount(post.id)
+            }
+        }
+    }
+
     fun sharePostToUser(partnerId: String, post: PostDto) {
         viewModelScope.launch {
             runCatching {
@@ -389,11 +398,16 @@ class FeedViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleLike(post: PostDto) {
+        val optimisticLiked = !post.isLiked
+        val optimisticCount = (post.likesCount + if (optimisticLiked) 1 else -1).coerceAtLeast(0)
+        replacePost(post.copy(isLiked = optimisticLiked, likesCount = optimisticCount))
         viewModelScope.launch {
             runCatching {
                 PostActionHelper.toggleLike(app.repository(), post)
             }.onSuccess { updated ->
                 replacePost(updated)
+            }.onFailure {
+                replacePost(post)
             }
         }
     }

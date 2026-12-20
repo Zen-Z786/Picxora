@@ -11,6 +11,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -79,7 +80,9 @@ fun ReelsScreen(
     onAddComment: (String) -> Unit,
     onDeleteComment: (String) -> Unit,
     onRefreshWithScope: (String) -> Unit = { onRefresh() },
-    onShareClick: ((PostDto) -> Unit)? = null
+    onShareClick: ((PostDto) -> Unit)? = null,
+    isScreenActive: Boolean = true,
+    onRecordShare: (PostDto) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -150,6 +153,7 @@ fun ReelsScreen(
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, "Watch @${target.author.username}'s Reel on Picxora: $link")
                             }
+                            onRecordShare(target)
                             context.startActivity(Intent.createChooser(sendIntent, "Share Reel"))
                             optionsTargetPost = null
                         }
@@ -280,6 +284,7 @@ fun ReelsScreen(
                 ) { index ->
                     val post = reels[index]
                     var showHeartPulse by remember { mutableStateOf(false) }
+                    var showMuteFeedback by remember { mutableStateOf(false) }
                     var isMuted by remember { mutableStateOf(false) }
                     val isActivePage = pagerState.currentPage == index
 
@@ -290,13 +295,23 @@ fun ReelsScreen(
                         }
                     }
 
+                    LaunchedEffect(showMuteFeedback) {
+                        if (showMuteFeedback) {
+                            delay(650)
+                            showMuteFeedback = false
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .pointerInput(post.id, post.isLiked) {
                                 detectTapGestures(
                                     onTap = {
-                                        if (post.isVideo) isMuted = !isMuted
+                                        if (post.isVideo) {
+                                            isMuted = !isMuted
+                                            showMuteFeedback = true
+                                        }
                                     },
                                     onDoubleTap = {
                                         showHeartPulse = true
@@ -311,7 +326,7 @@ fun ReelsScreen(
                             PicxoraVideoPlayer(
                                 videoSource = resolveUrl(post.videoUrl),
                                 posterSource = resolveUrl(post.gridThumbUrl),
-                                isPlaying = isActivePage,
+                                isPlaying = isActivePage && isScreenActive,
                                 muted = isMuted,
                                 cropFill = true,
                                 modifier = Modifier.fillMaxSize()
@@ -325,29 +340,43 @@ fun ReelsScreen(
                             )
                         }
 
-                        // Top & bottom scrim gradients so overlay text/icons stay crisp
+                        // Subtle top & bottom gradient scrims for crisp text readability without darkening action icons
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(110.dp)
+                                .height(88.dp)
                                 .align(Alignment.TopCenter)
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)
+                                        listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent)
                                     )
                                 )
                         )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(220.dp)
+                                .height(150.dp)
                                 .align(Alignment.BottomCenter)
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f))
+                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))
                                     )
                                 )
                         )
+
+                        AnimatedVisibility(
+                            visible = showMuteFeedback,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier.align(Alignment.Center)
+                        ) {
+                            Icon(
+                                imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (isMuted) "Muted" else "Unmuted",
+                                tint = Color.White.copy(alpha = 0.9f),
+                                modifier = Modifier.size(44.dp)
+                            )
+                        }
 
                         AnimatedVisibility(
                             visible = showHeartPulse,
@@ -359,105 +388,76 @@ fun ReelsScreen(
                                 imageVector = Icons.Filled.Favorite,
                                 contentDescription = null,
                                 tint = InstaPink,
-                                modifier = Modifier.size(92.dp)
+                                modifier = Modifier.size(86.dp)
                             )
                         }
 
-                        if (post.isVideo) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.45f),
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 64.dp, end = 16.dp)
-                                    .clickable { isMuted = !isMuted }
-                            ) {
-                                Icon(
-                                    imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = "Audio",
-                                    tint = Color.White,
-                                    modifier = Modifier
-                                        .padding(8.dp)
-                                        .size(18.dp)
-                                )
-                            }
-                        }
-
-                        // Right-side Reels actions column: Like, Comment, Share, Three-Dot Menu
+                        // Right-side Reels actions column: crystal clear icons (no dark circles) with compact counts
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(end = 14.dp, bottom = 26.dp),
+                                .padding(end = 14.dp, bottom = 22.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconButton(
-                                    onClick = { onLikeToggle(post) },
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.35f))
-                                ) {
-                                    Icon(
-                                        imageVector = if (post.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                        contentDescription = "Like",
-                                        tint = if (post.isLiked) Color(0xFFFF4D8D) else Color.White,
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
-                                Spacer(Modifier.height(2.dp))
-                                if (!post.hideLikeCount) {
-                                    Text(
-                                        text = post.likesCount.toString(),
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconButton(
-                                    onClick = { onOpenComments(post) },
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.35f))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ChatBubbleOutline,
-                                        contentDescription = strings.commentsTitle,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                Spacer(Modifier.height(2.dp))
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { onLikeToggle(post) }
+                            ) {
+                                Icon(
+                                    imageVector = if (post.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                    contentDescription = "Like",
+                                    tint = if (post.isLiked) Color(0xFFFF4D8D) else Color.White,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(Modifier.height(3.dp))
                                 Text(
-                                    text = post.commentsCount.toString(),
+                                    text = post.likesCount.toString(),
                                     color = Color.White,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
 
-                            IconButton(
-                                onClick = {
-                                    if (onShareClick != null) {
-                                        onShareClick(post)
-                                    } else {
-                                        val link = resolveUrl(post.videoUrl.ifBlank { post.imageUrl })
-                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, "Watch @${post.author.username}'s Reel on Picxora: $link")
-                                        }
-                                        context.startActivity(Intent.createChooser(sendIntent, "Share Reel"))
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { onOpenComments(post) }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ChatBubbleOutline,
+                                    contentDescription = strings.commentsTitle,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = post.commentsCount.toString(),
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    onRecordShare(post)
+                                    val link = resolveUrl(post.videoUrl.ifBlank { post.imageUrl })
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, "Watch @${post.author.username}'s Reel on Picxora: $link")
                                     }
-                                },
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.35f))
+                                    context.startActivity(Intent.createChooser(sendIntent, "Share Reel"))
+                                }
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.Send,
@@ -465,20 +465,28 @@ fun ReelsScreen(
                                     tint = Color.White,
                                     modifier = Modifier.size(22.dp)
                                 )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = post.shareCount.toString(),
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
 
-                            IconButton(
-                                onClick = { optionsTargetPost = post },
+                            Box(
                                 modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.35f))
+                                    .padding(top = 2.dp)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { optionsTargetPost = post }
                             ) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_more_vert_dots),
                                     contentDescription = "More",
                                     tint = Color.White,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }

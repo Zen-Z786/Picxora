@@ -380,10 +380,14 @@ fun PicxoraMainShell(
                     onAddComment = { body -> feedViewModel.addComment(body) },
                     onDeleteComment = feedViewModel::deleteComment,
                     onRefreshWithScope = { sc -> feedViewModel.loadReels(sc) },
+                    isScreenActive = currentRoute == Routes.REELS,
+                    onRecordShare = feedViewModel::recordShare,
                     onShareClick = { post ->
                         val target = exploreState.users.firstOrNull { it.id != currentUser.id }
                         if (target != null) {
                             feedViewModel.sharePostToUser(target.id, post)
+                        } else {
+                            feedViewModel.recordShare(post)
                         }
                     }
                 )

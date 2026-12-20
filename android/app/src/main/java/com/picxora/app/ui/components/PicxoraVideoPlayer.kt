@@ -23,6 +23,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -49,9 +52,13 @@ fun PicxoraVideoPlayer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var firstFrameRendered by remember(videoSource) { mutableStateOf(false) }
     var isBuffering by remember(videoSource) { mutableStateOf(true) }
     var completedFired by remember(videoSource) { mutableStateOf(false) }
+    var isLifecycleResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
     val currentOnProgress by rememberUpdatedState(onProgress)
     val currentOnCompleted by rememberUpdatedState(onCompleted)
 
@@ -71,9 +78,35 @@ fun PicxoraVideoPlayer(
         exoPlayer.repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
-    LaunchedEffect(exoPlayer, isPlaying, muted) {
-        exoPlayer.playWhenReady = isPlaying
-        exoPlayer.volume = if (muted) 0f else 1f
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_STOP -> {
+                    isLifecycleResumed = false
+                    exoPlayer.playWhenReady = false
+                    exoPlayer.pause()
+                    exoPlayer.volume = 0f
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    isLifecycleResumed = true
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(exoPlayer, isPlaying, muted, isLifecycleResumed) {
+        val activePlay = isPlaying && isLifecycleResumed
+        exoPlayer.playWhenReady = activePlay
+        if (!activePlay) {
+            exoPlayer.pause()
+        }
+        exoPlayer.volume = if (muted || !activePlay) 0f else 1f
     }
 
     LaunchedEffect(exoPlayer, videoSource) {
@@ -112,6 +145,7 @@ fun PicxoraVideoPlayer(
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+            exoPlayer.stop()
             exoPlayer.release()
         }
     }
