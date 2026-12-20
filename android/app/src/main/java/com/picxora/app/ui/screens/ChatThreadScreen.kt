@@ -21,15 +21,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Mood
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,7 +83,9 @@ fun ChatThreadScreen(
     onDeleteMessageForMe: (messageId: String) -> Unit = {},
     onToggleVanishMode: () -> Unit = {},
     onCleanupVanish: () -> Unit = {},
-    onUpdatePrefs: (themeKey: String, nickname: String) -> Unit = { _, _ -> }
+    onUpdatePrefs: (themeKey: String, nickname: String) -> Unit = { _, _ -> },
+    onStartVoiceCall: () -> Unit = {},
+    onStartVideoCall: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -85,6 +94,20 @@ fun ChatThreadScreen(
     var actionTargetMsg by remember { mutableStateOf<DirectMessageDto?>(null) }
     var viewingImageUrl by remember { mutableStateOf<String?>(null) }
     var showPrefsDialog by remember { mutableStateOf(false) }
+    var showQuickEmojiBar by remember { mutableStateOf(false) }
+
+    val voiceCallPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) onStartVoiceCall()
+    }
+    val videoCallPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val micOk = grants[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (micOk) onStartVideoCall()
+    }
 
     var isRecording by remember { mutableStateOf(false) }
     var recordStartMs by remember { mutableLongStateOf(0L) }
@@ -260,10 +283,11 @@ fun ChatThreadScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val themes = listOf(
-                            Triple("default", "Dark", listOf(Color(0xFF141418), Color(0xFF22222A))),
+                            Triple("default", "Default", listOf(Color(0xFF141418), Color(0xFF22222A))),
                             Triple("aurora", "Aurora", listOf(Color(0xFF0D1B2A), Color(0xFF4C1D95))),
                             Triple("sunset", "Sunset", listOf(Color(0xFF7C2D12), Color(0xFF831843))),
-                            Triple("emerald", "Forest", listOf(Color(0xFF064E3B), Color(0xFF0F766E)))
+                            Triple("emerald", "Forest", listOf(Color(0xFF064E3B), Color(0xFF0F766E))),
+                            Triple("rose", "Rose", listOf(Color(0xFF4A154B), Color(0xFF9D174D)))
                         )
                         themes.forEach { (k, lbl, cols) ->
                             val selected = selTheme == k
@@ -370,94 +394,80 @@ fun ChatThreadScreen(
         )
     }
 
+    val hasWallpaperTheme = uiState.vanishMode || uiState.themeKey in setOf("aurora", "sunset", "emerald", "rose")
     val threadBgBrush: Brush = when {
         uiState.vanishMode -> Brush.verticalGradient(listOf(Color(0xFF140D1E), Color(0xFF07060C)))
-        uiState.themeKey == "aurora" -> Brush.verticalGradient(listOf(Color(0xFF0D1B2A), Color(0xFF1B102E)))
-        uiState.themeKey == "sunset" -> Brush.verticalGradient(listOf(Color(0xFF23111B), Color(0xFF120C18)))
-        uiState.themeKey == "emerald" -> Brush.verticalGradient(listOf(Color(0xFF0B1F19), Color(0xFF0A1114)))
+        uiState.themeKey == "aurora" -> Brush.verticalGradient(listOf(Color(0xFF0D1B2A), Color(0xFF31105E), Color(0xFF141126)))
+        uiState.themeKey == "sunset" -> Brush.verticalGradient(listOf(Color(0xFF3A1822), Color(0xFF5D1D36), Color(0xFF160D1A)))
+        uiState.themeKey == "emerald" -> Brush.verticalGradient(listOf(Color(0xFF08241C), Color(0xFF0E3E39), Color(0xFF091418)))
+        uiState.themeKey == "rose" -> Brush.verticalGradient(listOf(Color(0xFF3B123C), Color(0xFF6B184B), Color(0xFF1A0B1D)))
         else -> SolidColor(MaterialTheme.colorScheme.background)
     }
+    val topBarContentTint = if (hasWallpaperTheme) Color.White else MaterialTheme.colorScheme.onSurface
+    val topBarSubTint = if (hasWallpaperTheme) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(threadBgBrush)
-            .imePadding()
     ) {
-        TopAppBar(
-            title = {
+        if (uiState.isLoading && uiState.messages.isEmpty()) {
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding(),
+                contentPadding = PaddingValues(top = 80.dp, bottom = 94.dp, start = 14.dp, end = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 val partner = uiState.partner
-                if (partner != null) {
-                    Row(
-                        modifier = Modifier.clickable {
-                            if (!uiState.isGroup) onPartnerClick(partner.username)
-                        },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        UserAvatar(
-                            imageUrl = resolveUrl(partner.avatarUrl),
-                            fallbackName = partner.fullName,
-                            size = 34.dp
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                if (!uiState.isGroup && partner != null) {
+                    item(key = "chat_partner_intro") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp, bottom = 18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            UserAvatar(
+                                imageUrl = resolveUrl(partner.avatarUrl),
+                                fallbackName = partner.fullName,
+                                size = 76.dp
+                            )
+                            Text(
+                                text = partner.fullName.ifBlank { partner.username },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = topBarContentTint
+                            )
+                            Text(
+                                text = "@${partner.username}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = topBarSubTint
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (hasWallpaperTheme) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .padding(top = 4.dp)
+                                    .clickable { onPartnerClick(partner.username) }
                             ) {
                                 Text(
-                                    text = uiState.nickname.ifBlank { partner.username },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                                    text = "View profile",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = topBarContentTint,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                                 )
-                                VerifiedBadge(partner.isVerified, partner.verifiedTier, size = 13.dp)
                             }
-                            Text(
-                                text = if (uiState.vanishMode) "Vanish Mode ON" else partner.fullName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (uiState.vanishMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                     }
-                } else {
-                    Text(strings.messagesTitle, fontWeight = FontWeight.Bold)
                 }
-            },
-            windowInsets = WindowInsets(0),
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            navigationIcon = {
-                IconButton(onClick = onBackClick) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                }
-            },
-            actions = {
-                if (!uiState.isGroup) {
-                    IconButton(onClick = onToggleVanishMode) {
-                        Icon(
-                            imageVector = Icons.Outlined.VisibilityOff,
-                            contentDescription = "Vanish Mode",
-                            tint = if (uiState.vanishMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(onClick = { showPrefsDialog = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "Preferences")
-                    }
-                }
-            }
-        )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (uiState.isLoading && uiState.messages.isEmpty()) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(uiState.messages, key = { it.id }) { msg ->
+                items(uiState.messages, key = { it.id }) { msg ->
                         val isMine = msg.senderId == currentUserId
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -612,103 +622,348 @@ fun ChatThreadScreen(
                                         if (isMine && msg.seen && msg == uiState.messages.lastOrNull()) "Seen" else null
                                     ).joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = topBarSubTint
                                 )
                             }
                         }
                     }
                 }
-            }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-
-        replyingTo?.let { target ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Replying: ${target.body.ifBlank { "Attachment" }}",
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = { replyingTo = null }, modifier = Modifier.size(22.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                }
-            }
-        }
-
-        Row(
+        // Floating translucent Top Bar overlaid on full-bleed wallpaper
+        Surface(
+            color = if (hasWallpaperTheme) Color.Black.copy(alpha = 0.30f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
             modifier = Modifier
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!uiState.isGroup) {
-                IconButton(onClick = {
-                    imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }) {
-                    Icon(Icons.Outlined.Image, contentDescription = "Photo", tint = MaterialTheme.colorScheme.primary)
-                }
-                IconButton(onClick = {
-                    if (isRecording) {
-                        stopAndSendVoiceRecording()
+            TopAppBar(
+                title = {
+                    val partner = uiState.partner
+                    if (partner != null) {
+                        Row(
+                            modifier = Modifier.clickable {
+                                if (!uiState.isGroup) onPartnerClick(partner.username)
+                            },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            UserAvatar(
+                                imageUrl = resolveUrl(partner.avatarUrl),
+                                fallbackName = partner.fullName,
+                                size = 34.dp
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = uiState.nickname.ifBlank { partner.username },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = topBarContentTint,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    VerifiedBadge(partner.isVerified, partner.verifiedTier, size = 13.dp)
+                                }
+                                Text(
+                                    text = if (uiState.vanishMode) "Vanish Mode ON" else partner.fullName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (uiState.vanishMode) MaterialTheme.colorScheme.primary else topBarSubTint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     } else {
-                        val granted = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.RECORD_AUDIO
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (granted) startVoiceRecording()
-                        else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                }) {
-                    Icon(
-                        imageVector = if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
-                        contentDescription = "Voice",
-                        tint = if (isRecording) Color(0xFFEF4444) else MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                placeholder = { Text(if (isRecording) "Recording voice..." else strings.typeMessageHint) },
-                singleLine = true,
-                shape = RoundedCornerShape(24.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                ),
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(6.dp))
-            IconButton(
-                onClick = {
-                    val trimmed = draft.trim()
-                    if (trimmed.isNotEmpty()) {
-                        onSendRichMessage(trimmed, null, "", 0, replyingTo)
-                        replyingTo = null
-                        draft = ""
+                        Text(strings.messagesTitle, fontWeight = FontWeight.Bold, color = topBarContentTint)
                     }
                 },
-                enabled = draft.isNotBlank() && !uiState.isSending
+                windowInsets = WindowInsets(0),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = topBarContentTint
+                        )
+                    }
+                },
+                actions = {
+                    if (!uiState.isGroup) {
+                        IconButton(onClick = {
+                            val micOk = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (micOk) onStartVoiceCall()
+                            else voiceCallPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Call,
+                                contentDescription = "Voice Call",
+                                tint = topBarContentTint
+                            )
+                        }
+                        IconButton(onClick = {
+                            val micOk = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            val camOk = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (micOk && camOk) {
+                                onStartVideoCall()
+                            } else {
+                                videoCallPermLauncher.launch(
+                                    arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                                )
+                            }
+                        }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Videocam,
+                                contentDescription = "Video Call",
+                                tint = topBarContentTint
+                            )
+                        }
+                        IconButton(onClick = onToggleVanishMode) {
+                            Icon(
+                                imageVector = Icons.Outlined.VisibilityOff,
+                                contentDescription = "Vanish Mode",
+                                tint = if (uiState.vanishMode) MaterialTheme.colorScheme.primary else topBarSubTint
+                            )
+                        }
+                        IconButton(onClick = { showPrefsDialog = true }) {
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = "Preferences",
+                                tint = topBarContentTint
+                            )
+                        }
+                    }
+                }
+            )
+        }
+
+        // Bottom floating message composer bar overlaid directly over the full wallpaper
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            replyingTo?.let { target ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    tonalElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Replying: ${target.body.ifBlank { "Attachment" }}",
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { replyingTo = null }, modifier = Modifier.size(22.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
+            if (showQuickEmojiBar) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    tonalElevation = 3.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        listOf("❤️", "😂", "😍", "🔥", "👍", "🙌").forEach { emoji ->
+                            Text(
+                                text = emoji,
+                                fontSize = 22.sp,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        onSendRichMessage(emoji, null, "", 0, replyingTo)
+                                        replyingTo = null
+                                        showQuickEmojiBar = false
+                                    }
+                                    .padding(4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                tonalElevation = 4.dp,
+                shadowElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Send,
-                    contentDescription = strings.postBtn,
-                    tint = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!uiState.isGroup) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF3B82F6))
+                                .clickable {
+                                    imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PhotoCamera,
+                                contentDescription = "Photo",
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                    } else {
+                        Spacer(Modifier.width(10.dp))
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (draft.isEmpty()) {
+                            Text(
+                                text = if (isRecording) "Recording voice..." else "Message...",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        BasicTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            textStyle = TextStyle(
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 15.sp
+                            ),
+                            maxLines = 4,
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    if (draft.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(PicxoraBrandGradient)
+                                .clickable(enabled = !uiState.isSending) {
+                                    val trimmed = draft.trim()
+                                    if (trimmed.isNotEmpty()) {
+                                        onSendRichMessage(trimmed, null, "", 0, replyingTo)
+                                        replyingTo = null
+                                        draft = ""
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = strings.postBtn,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    } else if (!uiState.isGroup) {
+                        IconButton(
+                            onClick = {
+                                if (isRecording) {
+                                    stopAndSendVoiceRecording()
+                                } else {
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) startVoiceRecording()
+                                    else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
+                                contentDescription = "Voice",
+                                tint = if (isRecording) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Image,
+                                contentDescription = "Gallery",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { showQuickEmojiBar = !showQuickEmojiBar },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Mood,
+                                contentDescription = "Emoji",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { showPrefsDialog = true },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AddCircleOutline,
+                                contentDescription = "Wallpaper & Options",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

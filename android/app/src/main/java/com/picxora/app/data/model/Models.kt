@@ -392,6 +392,20 @@ data class LiveStreamDto(
     val startedAtMillis: Long = 0L
 )
 
+data class CallSessionDto(
+    val id: String = "",
+    val callerId: String = "",
+    val callerName: String = "",
+    val callerAvatar: String = "",
+    val calleeId: String = "",
+    val calleeName: String = "",
+    val calleeAvatar: String = "",
+    val callType: String = "voice",
+    val status: String = "ringing",
+    val createdAtMillis: Long = 0L,
+    val answeredAtMillis: Long = 0L
+)
+
 data class ContentInsightItemDto(
     val id: String = "",
     val type: String = "post",

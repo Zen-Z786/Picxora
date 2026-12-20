@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.picxora.app.PicxoraApp
 import com.picxora.app.data.model.AuthorDto
 import com.picxora.app.data.model.BroadcastChannelDto
+import com.picxora.app.data.model.CallSessionDto
 import com.picxora.app.data.model.ConversationDto
 import com.picxora.app.data.model.DirectMessageDto
 import com.picxora.app.data.model.GroupChatDto
@@ -14,10 +15,12 @@ import com.picxora.app.data.model.NoteDto
 import com.picxora.app.data.model.PostDto
 import com.picxora.app.data.model.UserSummaryDto
 import com.picxora.app.data.remote.readableError
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -52,6 +55,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _threadState = MutableStateFlow(ChatThreadUiState())
     val threadState: StateFlow<ChatThreadUiState> = _threadState.asStateFlow()
+
+    private val _activeCall = MutableStateFlow<CallSessionDto?>(null)
+    val activeCall: StateFlow<CallSessionDto?> = _activeCall.asStateFlow()
+
+    private var callListenerJob: Job? = null
 
     fun loadInbox() {
         viewModelScope.launch {
@@ -314,6 +322,59 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess {
                     _threadState.update { it.copy(themeKey = themeKey, nickname = nickname.trim()) }
                 }
+        }
+    }
+
+    fun startCallObserver() {
+        if (callListenerJob?.isActive == true) return
+        callListenerJob = viewModelScope.launch {
+            runCatching {
+                app.repository().observeActiveCall().collectLatest { call ->
+                    _activeCall.value = call
+                }
+            }
+        }
+    }
+
+    fun startCall(partnerId: String, partnerName: String, partnerAvatar: String, callType: String) {
+        if (partnerId.startsWith("grp:") || partnerId.isBlank()) return
+        startCallObserver()
+        viewModelScope.launch {
+            runCatching {
+                app.repository().startCall(
+                    calleeId = partnerId,
+                    calleeName = partnerName,
+                    calleeAvatar = partnerAvatar,
+                    callType = callType
+                )
+            }.onSuccess { created ->
+                if (created != null) {
+                    _activeCall.value = created
+                    val iconLabel = if (callType == "video") "📹 Video call started" else "📞 Voice call started"
+                    runCatching { app.repository().sendRichMessage(partnerId = partnerId, body = iconLabel) }
+                }
+            }
+        }
+    }
+
+    fun answerCall(call: CallSessionDto) {
+        viewModelScope.launch {
+            app.repository().updateCallStatus(call.id, "connected")
+            _activeCall.value = call.copy(status = "connected", answeredAtMillis = System.currentTimeMillis())
+        }
+    }
+
+    fun declineCall(call: CallSessionDto) {
+        viewModelScope.launch {
+            app.repository().updateCallStatus(call.id, "declined")
+            _activeCall.value = null
+        }
+    }
+
+    fun endCall(call: CallSessionDto) {
+        viewModelScope.launch {
+            app.repository().updateCallStatus(call.id, "ended")
+            _activeCall.value = null
         }
     }
 }

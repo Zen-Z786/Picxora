@@ -3,6 +3,8 @@ package com.picxora.app.data.repository
 import android.net.Uri
 import com.picxora.app.data.model.*
 import com.picxora.app.media.editor.VideoEditConfig
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 interface PicxoraRepository {
     suspend fun login(identifier: String, password: String): AuthResponse
@@ -174,4 +176,13 @@ interface PicxoraRepository {
     suspend fun getLiveComments(streamId: String): List<LiveCommentDto> = emptyList()
     suspend fun sendLiveComment(streamId: String, text: String) {}
     suspend fun sendLiveHeart(streamId: String) {}
+
+    suspend fun startCall(
+        calleeId: String,
+        calleeName: String,
+        calleeAvatar: String,
+        callType: String
+    ): CallSessionDto? = null
+    suspend fun updateCallStatus(callId: String, status: String) {}
+    fun observeActiveCall(): Flow<CallSessionDto?> = emptyFlow()
 }

@@ -15,6 +15,7 @@ import com.picxora.app.data.local.VideoCompressionPreset
 import com.picxora.app.data.model.*
 import com.picxora.app.media.editor.VideoEditConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1781,4 +1782,12 @@ class FirebasePicxoraRepository(
     override suspend fun getLiveComments(streamId: String): List<LiveCommentDto> = helper.getLiveComments(streamId)
     override suspend fun sendLiveComment(streamId: String, text: String) = helper.sendLiveComment(streamId, text)
     override suspend fun sendLiveHeart(streamId: String) = helper.sendLiveHeart(streamId)
+    override suspend fun startCall(
+        calleeId: String,
+        calleeName: String,
+        calleeAvatar: String,
+        callType: String
+    ): CallSessionDto? = helper.startCall(calleeId, calleeName, calleeAvatar, callType)
+    override suspend fun updateCallStatus(callId: String, status: String) = helper.updateCallStatus(callId, status)
+    override fun observeActiveCall(): Flow<CallSessionDto?> = helper.observeActiveCall()
 }

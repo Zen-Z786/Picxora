@@ -13,6 +13,9 @@ import com.picxora.app.data.remote.CloudflareR2Uploader
 import com.picxora.app.data.remote.UploadedVideoResult
 import com.picxora.app.media.editor.VideoEditConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -983,5 +986,96 @@ internal class FirebaseQuickgramHelper(
             closeFriendsCount = closeFriends,
             contentItems = allItems
         )
+    }
+
+    suspend fun startCall(
+        calleeId: String,
+        calleeName: String,
+        calleeAvatar: String,
+        callType: String
+    ): CallSessionDto {
+        val myUid = requireUid()
+        val me = sessionManager.currentUser.value
+        val now = System.currentTimeMillis()
+        val docRef = db().collection("calls").document()
+        val myName = me?.username.orEmpty().ifBlank { me?.fullName.orEmpty().ifBlank { "Picxora User" } }
+        val myAvatar = me?.avatarUrl.orEmpty()
+        docRef.set(
+            hashMapOf(
+                "participants" to listOf(myUid, calleeId),
+                "callerId" to myUid,
+                "callerName" to myName,
+                "callerAvatar" to myAvatar,
+                "calleeId" to calleeId,
+                "calleeName" to calleeName,
+                "calleeAvatar" to calleeAvatar,
+                "callType" to callType,
+                "status" to "ringing",
+                "createdAtMillis" to now,
+                "answeredAtMillis" to 0L
+            )
+        ).await()
+        return CallSessionDto(
+            id = docRef.id,
+            callerId = myUid,
+            callerName = myName,
+            callerAvatar = myAvatar,
+            calleeId = calleeId,
+            calleeName = calleeName,
+            calleeAvatar = calleeAvatar,
+            callType = callType,
+            status = "ringing",
+            createdAtMillis = now,
+            answeredAtMillis = 0L
+        )
+    }
+
+    suspend fun updateCallStatus(callId: String, status: String) {
+        if (callId.isBlank()) return
+        val updates = mutableMapOf<String, Any>("status" to status)
+        if (status == "connected") {
+            updates["answeredAtMillis"] = System.currentTimeMillis()
+        }
+        runCatching {
+            db().collection("calls").document(callId).update(updates).await()
+        }
+    }
+
+    fun observeActiveCall(): Flow<CallSessionDto?> = callbackFlow {
+        val myUid = runCatching { requireUid() }.getOrElse {
+            trySend(null)
+            close()
+            return@callbackFlow
+        }
+        val reg = db().collection("calls")
+            .whereArrayContains("participants", myUid)
+            .addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                val now = System.currentTimeMillis()
+                val active = snap.documents
+                    .mapNotNull { d ->
+                        val status = d.getString("status").orEmpty()
+                        val created = d.getLong("createdAtMillis") ?: 0L
+                        val isRecentRinging = status == "ringing" && (now - created) <= 90_000L
+                        val isConnected = status == "connected" && (now - created) <= 3_600_000L
+                        if (!isRecentRinging && !isConnected) return@mapNotNull null
+                        CallSessionDto(
+                            id = d.id,
+                            callerId = d.getString("callerId").orEmpty(),
+                            callerName = d.getString("callerName").orEmpty(),
+                            callerAvatar = d.getString("callerAvatar").orEmpty(),
+                            calleeId = d.getString("calleeId").orEmpty(),
+                            calleeName = d.getString("calleeName").orEmpty(),
+                            calleeAvatar = d.getString("calleeAvatar").orEmpty(),
+                            callType = d.getString("callType") ?: "voice",
+                            status = status,
+                            createdAtMillis = created,
+                            answeredAtMillis = d.getLong("answeredAtMillis") ?: 0L
+                        )
+                    }
+                    .maxByOrNull { it.createdAtMillis }
+                trySend(active)
+            }
+        awaitClose { reg.remove() }
     }
 }

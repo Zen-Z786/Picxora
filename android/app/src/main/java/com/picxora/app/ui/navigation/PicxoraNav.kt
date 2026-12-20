@@ -41,6 +41,7 @@ import com.picxora.app.data.model.LiveStreamDto
 import com.picxora.app.data.model.UserDto
 import com.picxora.app.i18n.LocalStrings
 import com.picxora.app.media.editor.StudioMode
+import com.picxora.app.ui.components.CallOverlayDialog
 import com.picxora.app.ui.components.CreateMenuBottomSheet
 import com.picxora.app.ui.components.StoryComposerDialog
 import com.picxora.app.ui.components.UserAvatar
@@ -95,10 +96,26 @@ fun PicxoraMainShell(
     val feedState by feedViewModel.uiState.collectAsState()
     val exploreState by exploreViewModel.uiState.collectAsState()
     val createPostState by createPostViewModel.uiState.collectAsState()
+    val activeCall by chatViewModel.activeCall.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var showCreateMenu by remember { mutableStateOf(false) }
     var pendingStoryUri by remember { mutableStateOf<Uri?>(null) }
     var watchingLiveStream by remember { mutableStateOf<LiveStreamDto?>(null) }
+
+    LaunchedEffect(currentUser.id) {
+        chatViewModel.startCallObserver()
+    }
+
+    activeCall?.let { call ->
+        CallOverlayDialog(
+            call = call,
+            currentUserId = currentUser.id,
+            resolveUrl = resolveUrl,
+            onAccept = chatViewModel::answerCall,
+            onDecline = chatViewModel::declineCall,
+            onEnd = chatViewModel::endCall
+        )
+    }
 
     LaunchedEffect(feedState.statusBanner) {
         val msg = feedState.statusBanner
@@ -728,7 +745,25 @@ fun PicxoraMainShell(
                     onDeleteMessageForMe = { msgId -> chatViewModel.deleteMessageForMe(partnerId, msgId) },
                     onToggleVanishMode = { chatViewModel.toggleVanishMode(partnerId) },
                     onCleanupVanish = { chatViewModel.cleanupVanishOnExit(partnerId) },
-                    onUpdatePrefs = { themeKey, nick -> chatViewModel.updateChatPrefs(partnerId, themeKey, nick) }
+                    onUpdatePrefs = { themeKey, nick -> chatViewModel.updateChatPrefs(partnerId, themeKey, nick) },
+                    onStartVoiceCall = {
+                        val p = state.partner
+                        chatViewModel.startCall(
+                            partnerId = partnerId,
+                            partnerName = p?.username.orEmpty().ifBlank { p?.fullName.orEmpty() },
+                            partnerAvatar = p?.avatarUrl.orEmpty(),
+                            callType = "voice"
+                        )
+                    },
+                    onStartVideoCall = {
+                        val p = state.partner
+                        chatViewModel.startCall(
+                            partnerId = partnerId,
+                            partnerName = p?.username.orEmpty().ifBlank { p?.fullName.orEmpty() },
+                            partnerAvatar = p?.avatarUrl.orEmpty(),
+                            callType = "video"
+                        )
+                    }
                 )
             }
         }
