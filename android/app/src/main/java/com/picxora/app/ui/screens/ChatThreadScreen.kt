@@ -1,12 +1,20 @@
 package com.picxora.app.ui.screens
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.Looper
 import android.util.Base64
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,9 +43,14 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Mood
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -61,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import com.picxora.app.PicxoraApp
 import com.picxora.app.data.local.ImageCompressor
 import com.picxora.app.data.model.DirectMessageDto
 import com.picxora.app.i18n.LocalStrings
@@ -70,8 +84,14 @@ import com.picxora.app.ui.components.VerifiedBadge
 import com.picxora.app.ui.components.ZoomableImageViewerDialog
 import com.picxora.app.ui.theme.PicxoraBrandGradient
 import com.picxora.app.viewmodel.ChatThreadUiState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import kotlin.coroutines.resume
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -96,14 +116,87 @@ fun ChatThreadScreen(
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val sessionManager = remember(context) {
+        (context.applicationContext as? PicxoraApp)?.sessionManager
+    }
     var draft by remember { mutableStateOf("") }
     var replyingTo by remember { mutableStateOf<DirectMessageDto?>(null) }
     var actionTargetMsg by remember { mutableStateOf<DirectMessageDto?>(null) }
     var viewingImageUrl by remember { mutableStateOf<String?>(null) }
+    var showPlusMenuSheet by remember { mutableStateOf(false) }
+    var showLocationSheet by remember { mutableStateOf(false) }
     var showPrefsDialog by remember { mutableStateOf(false) }
     var showQuickEmojiBar by remember { mutableStateOf(false) }
     var vanishSwipePullPx by remember { mutableFloatStateOf(0f) }
     val vanishThresholdPx = 110f
+    var customWallpaperPath by remember(partnerId) {
+        mutableStateOf(sessionManager?.getCustomChatWallpaper(partnerId).orEmpty())
+    }
+    var pendingLiveDurationMin by remember { mutableIntStateOf(0) }
+    var isFetchingLocation by remember { mutableStateOf(false) }
+
+    fun sendLocationShare(liveMinutes: Int) {
+        if (isFetchingLocation) return
+        isFetchingLocation = true
+        coroutineScope.launch {
+            val coords = fetchBestCoordinates(context)
+            isFetchingLocation = false
+            if (coords == null) {
+                Toast.makeText(context, "Unable to read GPS location. Please enable Location.", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val (lat, lng) = coords
+            val mapUrl = "https://maps.google.com/?q=$lat,$lng"
+            val payload = if (liveMinutes > 0) {
+                val expiresMs = System.currentTimeMillis() + liveMinutes * 60_000L
+                "[PICXORA_LOC|live|$lat|$lng|$expiresMs]\n$mapUrl"
+            } else {
+                "[PICXORA_LOC|current|$lat|$lng|Current Location]\n$mapUrl"
+            }
+            onSendRichMessage(payload, null, "", 0, replyingTo)
+            replyingTo = null
+            showLocationSheet = false
+        }
+    }
+
+    val locationPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val fineOk = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        val coarseOk = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (fineOk || coarseOk) {
+            sendLocationShare(pendingLiveDurationMin)
+        } else {
+            Toast.makeText(context, "Location permission is needed to share Google Maps location.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val savedPath = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val bytes = ImageCompressor.compressPhotoToWebpBytes(context, uri, maxDimension = 1440, quality = 85)
+                        val dir = File(context.filesDir, "chat_wallpapers").apply { mkdirs() }
+                        val safeName = partnerId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                        val outFile = File(dir, "${safeName}_${System.currentTimeMillis()}.webp")
+                        outFile.writeBytes(bytes)
+                        "file://${outFile.absolutePath}"
+                    }.getOrNull()
+                }
+                if (!savedPath.isNullOrBlank()) {
+                    sessionManager?.setCustomChatWallpaper(partnerId, savedPath)
+                    customWallpaperPath = savedPath
+                    Toast.makeText(context, "Custom wallpaper applied", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Could not load selected wallpaper", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     val voiceCallPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -292,8 +385,8 @@ fun ChatThreadScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val themes = listOf(
-                            Triple("default", "Default", listOf(Color(0xFF141418), Color(0xFF22222A))),
-                            Triple("aurora", "Aurora", listOf(Color(0xFF0D1B2A), Color(0xFF4C1D95))),
+                            Triple("default", "Dark", listOf(Color(0xFF141418), Color(0xFF22222A))),
+                            Triple("aurora", "Purple", listOf(Color(0xFF0D1B2A), Color(0xFF4C1D95))),
                             Triple("sunset", "Sunset", listOf(Color(0xFF7C2D12), Color(0xFF831843))),
                             Triple("emerald", "Forest", listOf(Color(0xFF064E3B), Color(0xFF0F766E))),
                             Triple("rose", "Rose", listOf(Color(0xFF4A154B), Color(0xFF9D174D)))
@@ -334,6 +427,8 @@ fun ChatThreadScreen(
             },
             confirmButton = {
                 Button(onClick = {
+                    sessionManager?.setCustomChatWallpaper(partnerId, "")
+                    customWallpaperPath = ""
                     onUpdatePrefs(selTheme, nick)
                     showPrefsDialog = false
                 }) { Text(strings.save) }
@@ -342,6 +437,146 @@ fun ChatThreadScreen(
                 TextButton(onClick = { showPrefsDialog = false }) { Text(strings.cancel) }
             }
         )
+    }
+
+    if (showPlusMenuSheet && !uiState.isGroup) {
+        ModalBottomSheet(
+            onDismissRequest = { showPlusMenuSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(bottom = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Chat Tools",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+                ChatPlusMenuRow(
+                    icon = Icons.Outlined.Palette,
+                    title = "Themes",
+                    subtitle = "Dark, Purple, Sunset, Forest & Rose themes",
+                    onClick = {
+                        showPlusMenuSheet = false
+                        showPrefsDialog = true
+                    }
+                )
+                ChatPlusMenuRow(
+                    icon = Icons.Outlined.LocationOn,
+                    title = "Location",
+                    subtitle = "Share Current or Live Location via Google Maps",
+                    onClick = {
+                        showPlusMenuSheet = false
+                        showLocationSheet = true
+                    }
+                )
+                ChatPlusMenuRow(
+                    icon = Icons.Outlined.Wallpaper,
+                    title = "Custom Wallpaper",
+                    subtitle = if (customWallpaperPath.isNotBlank()) "Change photo wallpaper from your phone" else "Pick a wallpaper photo from your device",
+                    onClick = {
+                        showPlusMenuSheet = false
+                        wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                )
+                if (customWallpaperPath.isNotBlank()) {
+                    TextButton(
+                        onClick = {
+                            sessionManager?.setCustomChatWallpaper(partnerId, "")
+                            customWallpaperPath = ""
+                            showPlusMenuSheet = false
+                            Toast.makeText(context, "Custom wallpaper removed", Toast.LENGTH_SHORT).show()
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("Remove Custom Wallpaper")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showLocationSheet && !uiState.isGroup) {
+        ModalBottomSheet(
+            onDismissRequest = { if (!isFetchingLocation) showLocationSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Share Location (Google Maps)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Send your current GPS pin or share live location on Google Maps.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+                fun triggerLocation(liveMinutes: Int) {
+                    pendingLiveDurationMin = liveMinutes
+                    val fineOk = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    val coarseOk = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    if (fineOk || coarseOk) {
+                        sendLocationShare(liveMinutes)
+                    } else {
+                        locationPermLauncher.launch(
+                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                        )
+                    }
+                }
+
+                ChatPlusMenuRow(
+                    icon = Icons.Outlined.MyLocation,
+                    title = "Send Current Location",
+                    subtitle = "Pin your current location on Google Maps",
+                    onClick = { triggerLocation(0) }
+                )
+                ChatPlusMenuRow(
+                    icon = Icons.Outlined.LocationOn,
+                    title = "Share Live Location (15 min)",
+                    subtitle = "Live Google Maps pin for 15 minutes",
+                    onClick = { triggerLocation(15) }
+                )
+                ChatPlusMenuRow(
+                    icon = Icons.Outlined.LocationOn,
+                    title = "Share Live Location (1 hour)",
+                    subtitle = "Live Google Maps pin for 1 hour",
+                    onClick = { triggerLocation(60) }
+                )
+
+                if (isFetchingLocation) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Getting your location...", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
     }
 
     actionTargetMsg?.let { msg ->
@@ -403,7 +638,9 @@ fun ChatThreadScreen(
         )
     }
 
-    val hasWallpaperTheme = uiState.vanishMode || uiState.themeKey in setOf("aurora", "sunset", "emerald", "rose")
+    val hasWallpaperTheme = customWallpaperPath.isNotBlank() ||
+        uiState.vanishMode ||
+        uiState.themeKey in setOf("aurora", "sunset", "emerald", "rose")
     val threadBgBrush: Brush = when {
         uiState.vanishMode -> Brush.verticalGradient(listOf(Color(0xFF140D1E), Color(0xFF07060C)))
         uiState.themeKey == "aurora" -> Brush.verticalGradient(listOf(Color(0xFF0D1B2A), Color(0xFF31105E), Color(0xFF141126)))
@@ -580,6 +817,19 @@ fun ChatThreadScreen(
                 .background(threadBgBrush)
                 .nestedScroll(vanishNestedScroll)
         ) {
+            if (customWallpaperPath.isNotBlank() && !uiState.vanishMode) {
+                AsyncImage(
+                    model = ImageCompressor.toCoilModel(customWallpaperPath),
+                    contentDescription = "Chat Wallpaper",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.28f))
+                )
+            }
             if (uiState.isLoading && uiState.messages.isEmpty()) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             } else {
@@ -760,11 +1010,26 @@ fun ChatThreadScreen(
                                     }
 
                                     if (msg.body.isNotBlank()) {
-                                        Text(
-                                            text = msg.body,
-                                            color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface,
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
+                                        val parsedLoc = parseLocationPayload(msg.body)
+                                        if (parsedLoc != null) {
+                                            LocationBubbleCard(
+                                                location = parsedLoc,
+                                                isMine = isMine,
+                                                onOpenMap = {
+                                                    val mapIntent = Intent(
+                                                        Intent.ACTION_VIEW,
+                                                        Uri.parse("https://maps.google.com/?q=${parsedLoc.lat},${parsedLoc.lng}")
+                                                    )
+                                                    runCatching { context.startActivity(mapIntent) }
+                                                }
+                                            )
+                                        } else {
+                                            Text(
+                                                text = msg.body,
+                                                color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                style = MaterialTheme.typography.bodyMedium
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1057,12 +1322,12 @@ fun ChatThreadScreen(
                             )
                         }
                         IconButton(
-                            onClick = { showPrefsDialog = true },
+                            onClick = { showPlusMenuSheet = true },
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.AddCircleOutline,
-                                contentDescription = "Wallpaper & Options",
+                                contentDescription = "More Chat Tools",
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(21.dp)
                             )
@@ -1073,4 +1338,195 @@ fun ChatThreadScreen(
         }
         }
     }
+}
+
+private data class ParsedChatLocation(
+    val isLive: Boolean,
+    val lat: Double,
+    val lng: Double,
+    val expiresAtMillis: Long
+)
+
+private fun parseLocationPayload(body: String): ParsedChatLocation? {
+    val firstLine = body.lineSequence().firstOrNull()?.trim() ?: return null
+    if (!firstLine.startsWith("[PICXORA_LOC|") || !firstLine.endsWith("]")) return null
+    val parts = firstLine.removePrefix("[").removeSuffix("]").split("|")
+    if (parts.size < 4) return null
+    val mode = parts[1]
+    val lat = parts[2].toDoubleOrNull() ?: return null
+    val lng = parts[3].toDoubleOrNull() ?: return null
+    val exp = parts.getOrNull(4)?.toLongOrNull() ?: 0L
+    return ParsedChatLocation(
+        isLive = mode == "live",
+        lat = lat,
+        lng = lng,
+        expiresAtMillis = exp
+    )
+}
+
+@Composable
+private fun ChatPlusMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocationBubbleCard(
+    location: ParsedChatLocation,
+    isMine: Boolean,
+    onOpenMap: () -> Unit
+) {
+    val isLiveActive = location.isLive && location.expiresAtMillis > System.currentTimeMillis()
+    val textColor = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface
+    val subColor = if (isMine) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Column(
+        modifier = Modifier.clickable(onClick = onOpenMap),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = if (location.isLive) Icons.Outlined.LocationOn else Icons.Outlined.MyLocation,
+                contentDescription = null,
+                tint = if (isLiveActive) Color(0xFF4ADE80) else textColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = when {
+                    isLiveActive -> "Live Location · Active"
+                    location.isLive -> "Live Location · Shared"
+                    else -> "Current Location"
+                },
+                color = textColor,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Text(
+            text = "${"%.5f".format(location.lat)}, ${"%.5f".format(location.lng)}",
+            color = subColor,
+            style = MaterialTheme.typography.labelSmall
+        )
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = Color.Black.copy(alpha = 0.22f)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.OpenInNew,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Open in Google Maps",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Suppress("MissingPermission")
+private suspend fun fetchBestCoordinates(context: Context): Pair<Double, Double>? {
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+    val providers = listOf(
+        LocationManager.GPS_PROVIDER,
+        LocationManager.NETWORK_PROVIDER,
+        LocationManager.PASSIVE_PROVIDER
+    )
+    val lastKnown = providers.mapNotNull { p ->
+        runCatching { lm.getLastKnownLocation(p) }.getOrNull()
+    }.maxByOrNull { it.time }
+
+    val now = System.currentTimeMillis()
+    if (lastKnown != null && (now - lastKnown.time) < 120_000L) {
+        return lastKnown.latitude to lastKnown.longitude
+    }
+
+    val liveFix = withTimeoutOrNull(4500L) {
+        suspendCancellableCoroutine<Location?> { cont ->
+            val listener = object : LocationListener {
+                override fun onLocationChanged(loc: Location) {
+                    runCatching { lm.removeUpdates(this) }
+                    if (cont.isActive) cont.resume(loc)
+                }
+                override fun onProviderEnabled(provider: String) {}
+                override fun onProviderDisabled(provider: String) {}
+                @Deprecated("Deprecated in Java")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+            }
+            val activeProvider = providers.firstOrNull { p ->
+                runCatching { lm.isProviderEnabled(p) }.getOrDefault(false)
+            }
+            if (activeProvider == null) {
+                if (cont.isActive) cont.resume(null)
+            } else {
+                runCatching {
+                    lm.requestLocationUpdates(activeProvider, 0L, 0f, listener, Looper.getMainLooper())
+                }.onFailure {
+                    if (cont.isActive) cont.resume(null)
+                }
+                cont.invokeOnCancellation {
+                    runCatching { lm.removeUpdates(listener) }
+                }
+            }
+        }
+    }
+    val chosen = liveFix ?: lastKnown ?: return null
+    return chosen.latitude to chosen.longitude
 }

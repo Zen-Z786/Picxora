@@ -166,6 +166,16 @@ class SessionManager(context: Context) {
         return "$base$rel"
     }
 
+    fun getCustomChatWallpaper(partnerId: String): String =
+        prefs.getString("chat_wallpaper_$partnerId", "") ?: ""
+
+    fun setCustomChatWallpaper(partnerId: String, filePath: String) {
+        prefs.edit().apply {
+            if (filePath.isBlank()) remove("chat_wallpaper_$partnerId")
+            else putString("chat_wallpaper_$partnerId", filePath)
+        }.apply()
+    }
+
     private fun loadStoredUser(): UserDto? {
         val tok = prefs.getString(KEY_TOKEN, null) ?: return null
         if (tok.isBlank()) return null
