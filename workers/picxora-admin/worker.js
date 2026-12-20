@@ -776,21 +776,21 @@ function renderCallHtml() {
     .name { font-size: 24px; font-weight: 700; letter-spacing: -0.2px; }
     .status { font-size: 14px; color: rgba(255,255,255,0.78); }
     .top-bar { position: absolute; top: 14px; left: 14px; right: 128px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; z-index: 20; pointer-events: none; }
-    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; background: rgba(0,0,0,0.48); backdrop-filter: blur(8px); font-size: 12px; font-weight: 600; }
-    .pill.ns { background: rgba(6, 95, 70, 0.78); color: #d1fae5; font-size: 11px; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: rgba(12, 15, 24, 0.56); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.12); font-size: 12px; font-weight: 600; letter-spacing: 0.1px; }
     .reconnect-banner { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 10px 18px; border-radius: 999px; background: rgba(180, 83, 9, 0.92); color: #fff; font-size: 14px; font-weight: 700; letter-spacing: 0.2px; z-index: 28; display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.45); backdrop-filter: blur(8px); }
     .reconnect-banner.show { display: inline-flex; align-items: center; gap: 8px; }
     .pip-wrap { position: absolute; top: 14px; right: 14px; width: 104px; height: 150px; border-radius: 16px; overflow: hidden; border: 1.5px solid rgba(255,255,255,0.45); background: #000; z-index: 25; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
     .pip-wrap.hidden { display: none; }
     #localVideo { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
     #localVideo.back { transform: none; }
-    .controls { position: absolute; left: 0; right: 0; bottom: 24px; display: flex; justify-content: space-evenly; align-items: center; padding: 0 8px; z-index: 30; }
+    .controls { position: absolute; left: 12px; right: 12px; bottom: 20px; display: flex; justify-content: space-evenly; align-items: center; padding: 12px 8px; border-radius: 26px; background: rgba(12, 14, 22, 0.58); border: 1px solid rgba(255,255,255,0.12); backdrop-filter: blur(18px); z-index: 30; box-shadow: 0 12px 32px rgba(0,0,0,0.42); }
     .btn-col { display: flex; flex-direction: column; align-items: center; gap: 5px; }
-    .btn { width: 48px; height: 48px; border-radius: 50%; border: none; background: rgba(255,255,255,0.16); color: #fff; font-size: 18px; display: flex; align-items: center; justify-content: center; cursor: pointer; backdrop-filter: blur(10px); }
-    .btn svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .btn.active { background: #fff; color: #111; }
-    .btn.end { background: #ef4444; color: #fff; }
-    .lbl { font-size: 10.5px; color: rgba(255,255,255,0.9); font-weight: 500; }
+    .btn { width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.12); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform 0.14s ease, background 0.14s ease; }
+    .btn:active { transform: scale(0.92); }
+    .btn svg { width: 21px; height: 21px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .btn.active { background: #fff; color: #111827; border-color: #fff; }
+    .btn.end { background: #ef4444; color: #fff; border-color: rgba(255,255,255,0.2); }
+    .lbl { font-size: 10.5px; color: rgba(255,255,255,0.92); font-weight: 600; letter-spacing: 0.1px; }
     body.pip-mode .top-bar, body.pip-mode .controls, body.pip-mode .pip-wrap { display: none !important; }
     body.pip-mode .avatar { width: 56px; height: 56px; font-size: 22px; }
     body.pip-mode .name { font-size: 14px; }
@@ -809,7 +809,6 @@ function renderCallHtml() {
     <div class="top-bar">
       <div id="callBadge" class="pill">Picxora Call</div>
       <div id="topTimer" class="pill" style="display:none;">00:00</div>
-      <div class="pill ns">Echo Cancel · Noise Suppress · Auto Gain</div>
     </div>
 
     <div id="reconnectBanner" class="reconnect-banner">Reconnecting...</div>
@@ -820,19 +819,27 @@ function renderCallHtml() {
 
     <div class="controls">
       <div class="btn-col">
-        <button id="muteBtn" class="btn" aria-label="Mute">🎙️</button>
+        <button id="muteBtn" class="btn" aria-label="Mute">
+          <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3"/><path d="M8 22h8"/></svg>
+        </button>
         <span id="muteLbl" class="lbl">Mute</span>
       </div>
       <div class="btn-col">
-        <button id="speakerBtn" class="btn" aria-label="Speaker">🔊</button>
-        <span class="lbl">Speaker</span>
+        <button id="speakerBtn" class="btn" aria-label="Speaker">
+          <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        </button>
+        <span id="speakerLbl" class="lbl">Speaker</span>
       </div>
       <div id="camCol" class="btn-col">
-        <button id="camBtn" class="btn" aria-label="Camera">📹</button>
+        <button id="camBtn" class="btn" aria-label="Camera">
+          <svg viewBox="0 0 24 24"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+        </button>
         <span id="camLbl" class="lbl">Camera</span>
       </div>
       <div id="flipCol" class="btn-col">
-        <button id="flipBtn" class="btn" aria-label="Flip">🔄</button>
+        <button id="flipBtn" class="btn" aria-label="Flip">
+          <svg viewBox="0 0 24 24"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/><circle cx="12" cy="12" r="3"/><path d="m18 22-3-3 3-3"/><path d="m6 2 3 3-3 3"/></svg>
+        </button>
         <span class="lbl">Flip</span>
       </div>
       <div id="screenCol" class="btn-col">
@@ -842,7 +849,9 @@ function renderCallHtml() {
         <span id="screenLbl" class="lbl">Share</span>
       </div>
       <div class="btn-col">
-        <button id="endBtn" class="btn end" aria-label="End">📵</button>
+        <button id="endBtn" class="btn end" aria-label="End">
+          <svg viewBox="0 0 24 24"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45c.92.34 1.88.58 2.86.71A2 2 0 0 1 22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.98.37 1.94.71 2.86a2 2 0 0 1-.45 2.11L8.09 9.96"/><line x1="23" y1="1" x2="1" y2="23"/></svg>
+        </button>
         <span class="lbl">End</span>
       </div>
     </div>
@@ -907,7 +916,6 @@ function renderCallHtml() {
     const remoteStream = new MediaStream();
     remoteVideo.srcObject = remoteStream;
     remoteVideo.muted = false;
-    remoteVideo.volume = 1.0;
     let pendingCandidates = [];
     let pendingOffer = null;
     let pendingAnswer = null;
@@ -918,6 +926,18 @@ function renderCallHtml() {
     let connectedSince = 0;
     let timerIv = null;
 
+    const SVG_MIC_ON = '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3"/><path d="M8 22h8"/></svg>';
+    const SVG_MIC_OFF = '<svg viewBox="0 0 24 24"><line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 10"/><path d="M5 10a7 7 0 0 0 11.95 4.95"/><path d="M9 5a3 3 0 0 1 6 0v5"/><path d="M12 19v3"/><path d="M8 22h8"/></svg>';
+    const SVG_SPEAKER_ON = '<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+    const SVG_SPEAKER_OFF = '<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
+    const SVG_CAM_ON = '<svg viewBox="0 0 24 24"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>';
+    const SVG_CAM_OFF = '<svg viewBox="0 0 24 24"><path d="M16 16v1a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2l10 10Z"/><path d="m22 8-6 4 6 4V8Z"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
+
+    function syncSpeakerVolume() {
+      remoteVideo.volume = isSpeaker ? 0.68 : 0.92;
+    }
+
+    syncSpeakerVolume();
     if (isSpeaker) speakerBtn.classList.add("active");
 
     function startTimer() {
@@ -971,8 +991,16 @@ function renderCallHtml() {
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true,
-        sampleRate: { ideal: 48000 },
-        channelCount: { ideal: 1 }
+        channelCount: { ideal: 1 },
+        googEchoCancellation: true,
+        googEchoCancellation2: true,
+        googDAEchoCancellation: true,
+        googNoiseSuppression: true,
+        googNoiseSuppression2: true,
+        googAutoGainControl: true,
+        googAutoGainControl2: true,
+        googHighpassFilter: true,
+        googTypingNoiseDetection: true
       };
       const primary = {
         audio: audioCfg,
@@ -1034,7 +1062,7 @@ function renderCallHtml() {
           }
           remoteVideo.srcObject = remoteStream;
           remoteVideo.muted = false;
-          remoteVideo.volume = 1.0;
+          syncSpeakerVolume();
           remoteVideo.play().catch(() => {});
           if (remoteStream.getVideoTracks().length > 0 && (isVideo || (ev.track && ev.track.kind === "video"))) {
             remoteVideo.classList.add("active");
@@ -1153,13 +1181,15 @@ function renderCallHtml() {
         localStream.getAudioTracks().forEach(t => { t.enabled = !isMuted; });
       }
       muteBtn.classList.toggle("active", isMuted);
-      muteBtn.textContent = isMuted ? "🔇" : "🎙️";
+      muteBtn.innerHTML = isMuted ? SVG_MIC_OFF : SVG_MIC_ON;
       muteLbl.textContent = isMuted ? "Unmute" : "Mute";
     };
 
     speakerBtn.onclick = () => {
       isSpeaker = !isSpeaker;
       speakerBtn.classList.toggle("active", isSpeaker);
+      speakerBtn.innerHTML = isSpeaker ? SVG_SPEAKER_ON : SVG_SPEAKER_OFF;
+      syncSpeakerVolume();
       if (window.PicxoraCallBridge) window.PicxoraCallBridge.setSpeaker(isSpeaker);
     };
 
@@ -1169,6 +1199,7 @@ function renderCallHtml() {
         localStream.getVideoTracks().forEach(t => { t.enabled = !isCamOff; });
       }
       camBtn.classList.toggle("active", isCamOff);
+      camBtn.innerHTML = isCamOff ? SVG_CAM_OFF : SVG_CAM_ON;
       camLbl.textContent = isCamOff ? "Cam Off" : "Camera";
       pipWrap.classList.toggle("hidden", isCamOff);
     };

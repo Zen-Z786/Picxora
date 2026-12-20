@@ -14,6 +14,9 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.ImageReader
 import android.media.ToneGenerator
@@ -109,6 +112,7 @@ class CallActivity : ComponentActivity() {
 
     private var ringbackTone: ToneGenerator? = null
     private var ringbackRunnable: Runnable? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
 
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -159,6 +163,7 @@ class CallActivity : ComponentActivity() {
         }
 
         CallNotificationHelper.cancelIncomingCallNotification(this)
+        volumeControlStream = AudioManager.STREAM_VOICE_CALL
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
         ContextCompat.registerReceiver(
@@ -223,8 +228,8 @@ class CallActivity : ComponentActivity() {
             isCaller = isCaller
         )
 
-        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        audioManager.isSpeakerphoneOn = isVideo
+        requestVoiceCallAudioFocus()
+        applySpeakerRouting(isVideo)
 
         if (isCaller) {
             startOutgoingRingback()
@@ -232,6 +237,63 @@ class CallActivity : ComponentActivity() {
 
         setupWebView()
         startFirestoreSignaling()
+    }
+
+    private fun requestVoiceCallAudioFocus() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(false)
+                    .build()
+                audioFocusRequest = req
+                audioManager.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(
+                    null,
+                    AudioManager.STREAM_VOICE_CALL,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                )
+            }
+        }
+    }
+
+    private fun releaseVoiceCallAudioFocus() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                audioFocusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(null)
+            }
+        }
+    }
+
+    private fun applySpeakerRouting(enabled: Boolean) {
+        runCatching {
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            audioManager.isSpeakerphoneOn = enabled
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val desiredType = if (enabled) {
+                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                } else {
+                    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                }
+                val targetDevice = audioManager.availableCommunicationDevices
+                    .firstOrNull { it.type == desiredType }
+                if (targetDevice != null) {
+                    audioManager.setCommunicationDevice(targetDevice)
+                } else if (!enabled) {
+                    audioManager.clearCommunicationDevice()
+                }
+            }
+        }
     }
 
     private fun markConnectedInFirestore() {
@@ -565,7 +627,11 @@ class CallActivity : ComponentActivity() {
         runCatching { unregisterReceiver(endBroadcastReceiver) }
         stopOutgoingRingback()
         stopProjectionCapture(notifyJs = false)
+        releaseVoiceCallAudioFocus()
         runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audioManager.clearCommunicationDevice()
+            }
             audioManager.isSpeakerphoneOn = false
             audioManager.mode = AudioManager.MODE_NORMAL
         }
@@ -638,7 +704,7 @@ class CallActivity : ComponentActivity() {
         @JavascriptInterface
         fun setSpeaker(enabled: Boolean) {
             mainHandler.post {
-                audioManager.isSpeakerphoneOn = enabled
+                applySpeakerRouting(enabled)
             }
         }
 
