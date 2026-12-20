@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -42,14 +43,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -95,6 +102,8 @@ fun ChatThreadScreen(
     var viewingImageUrl by remember { mutableStateOf<String?>(null) }
     var showPrefsDialog by remember { mutableStateOf(false) }
     var showQuickEmojiBar by remember { mutableStateOf(false) }
+    var vanishSwipePullPx by remember { mutableFloatStateOf(0f) }
+    val vanishThresholdPx = 110f
 
     val voiceCallPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -406,10 +415,34 @@ fun ChatThreadScreen(
     val topBarContentTint = if (hasWallpaperTheme) Color.White else MaterialTheme.colorScheme.onSurface
     val topBarSubTint = if (hasWallpaperTheme) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
 
+    val vanishNestedScroll = remember(uiState.isGroup, onToggleVanishMode) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (!uiState.isGroup && source == NestedScrollSource.UserInput && !listState.canScrollForward && available.y < 0f) {
+                    vanishSwipePullPx = (vanishSwipePullPx - available.y).coerceIn(0f, 240f)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (!uiState.isGroup && vanishSwipePullPx >= vanishThresholdPx) {
+                    onToggleVanishMode()
+                }
+                vanishSwipePullPx = 0f
+                return Velocity.Zero
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(threadBgBrush)
+            .nestedScroll(vanishNestedScroll)
     ) {
         if (uiState.isLoading && uiState.messages.isEmpty()) {
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
@@ -418,8 +451,9 @@ fun ChatThreadScreen(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .consumeWindowInsets(WindowInsets.navigationBars)
                     .imePadding(),
-                contentPadding = PaddingValues(top = 80.dp, bottom = 94.dp, start = 14.dp, end = 14.dp),
+                contentPadding = PaddingValues(top = 80.dp, bottom = 84.dp, start = 14.dp, end = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val partner = uiState.partner
@@ -669,7 +703,7 @@ fun ChatThreadScreen(
                                     VerifiedBadge(partner.isVerified, partner.verifiedTier, size = 13.dp)
                                 }
                                 Text(
-                                    text = if (uiState.vanishMode) "Vanish Mode ON" else partner.fullName,
+                                    text = if (uiState.vanishMode) "Vanish Mode ON · Swipe up to exit" else partner.fullName,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (uiState.vanishMode) MaterialTheme.colorScheme.primary else topBarSubTint,
                                     maxLines = 1,
@@ -731,13 +765,6 @@ fun ChatThreadScreen(
                                 tint = topBarContentTint
                             )
                         }
-                        IconButton(onClick = onToggleVanishMode) {
-                            Icon(
-                                imageVector = Icons.Outlined.VisibilityOff,
-                                contentDescription = "Vanish Mode",
-                                tint = if (uiState.vanishMode) MaterialTheme.colorScheme.primary else topBarSubTint
-                            )
-                        }
                         IconButton(onClick = { showPrefsDialog = true }) {
                             Icon(
                                 Icons.Default.MoreVert,
@@ -750,16 +777,71 @@ fun ChatThreadScreen(
             )
         }
 
-        // Bottom floating message composer bar overlaid directly over the full wallpaper
+        // Bottom floating message composer bar pinned at bottom and lifts directly onto keyboard
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .consumeWindowInsets(WindowInsets.navigationBars)
                 .imePadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .then(
+                    if (!uiState.isGroup) {
+                        Modifier.pointerInput(uiState.vanishMode) {
+                            detectVerticalDragGestures(
+                                onVerticalDrag = { _, dragAmount ->
+                                    if (dragAmount < 0f || vanishSwipePullPx > 0f) {
+                                        vanishSwipePullPx = (vanishSwipePullPx - dragAmount).coerceIn(0f, 240f)
+                                    }
+                                },
+                                onDragEnd = {
+                                    if (vanishSwipePullPx >= vanishThresholdPx) {
+                                        onToggleVanishMode()
+                                    }
+                                    vanishSwipePullPx = 0f
+                                },
+                                onDragCancel = { vanishSwipePullPx = 0f }
+                            )
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (!uiState.isGroup && vanishSwipePullPx > 12f) {
+                val ready = vanishSwipePullPx >= vanishThresholdPx
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    tonalElevation = 4.dp,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.VisibilityOff,
+                            contentDescription = null,
+                            tint = if (ready) Color.White else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = when {
+                                ready && uiState.vanishMode -> "Release to turn off Vanish Mode"
+                                ready -> "Release to turn on Vanish Mode"
+                                uiState.vanishMode -> "Swipe up to turn off Vanish Mode"
+                                else -> "Swipe up to turn on Vanish Mode"
+                            },
+                            color = if (ready) Color.White else MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
             replyingTo?.let { target ->
                 Surface(
                     shape = RoundedCornerShape(16.dp),
