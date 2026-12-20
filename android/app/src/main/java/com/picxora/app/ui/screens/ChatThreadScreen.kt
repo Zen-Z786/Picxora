@@ -412,8 +412,8 @@ fun ChatThreadScreen(
         uiState.themeKey == "rose" -> Brush.verticalGradient(listOf(Color(0xFF3B123C), Color(0xFF6B184B), Color(0xFF1A0B1D)))
         else -> SolidColor(MaterialTheme.colorScheme.background)
     }
-    val topBarContentTint = if (hasWallpaperTheme) Color.White else MaterialTheme.colorScheme.onSurface
-    val topBarSubTint = if (hasWallpaperTheme) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val wallContentTint = if (hasWallpaperTheme) Color.White else MaterialTheme.colorScheme.onSurface
+    val wallSubTint = if (hasWallpaperTheme) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
 
     val vanishNestedScroll = remember(uiState.isGroup, onToggleVanishMode) {
         object : NestedScrollConnection {
@@ -438,24 +438,160 @@ fun ChatThreadScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(threadBgBrush)
-            .nestedScroll(vanishNestedScroll)
-    ) {
-        if (uiState.isLoading && uiState.messages.isEmpty()) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-        } else {
-            LazyColumn(
-                state = listState,
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Compact, solid (non-transparent) fixed Top Header above wallpaper
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .consumeWindowInsets(WindowInsets.navigationBars)
-                    .imePadding(),
-                contentPadding = PaddingValues(top = 80.dp, bottom = 84.dp, start = 14.dp, end = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                IconButton(onClick = onBackClick, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                val partner = uiState.partner
+                if (partner != null) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { if (!uiState.isGroup) onPartnerClick(partner.username) }
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        UserAvatar(
+                            imageUrl = resolveUrl(partner.avatarUrl),
+                            fallbackName = partner.fullName,
+                            size = 32.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = uiState.nickname.ifBlank { partner.username },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                VerifiedBadge(partner.isVerified, partner.verifiedTier, size = 13.dp)
+                            }
+                            Text(
+                                text = if (uiState.vanishMode) "Vanish Mode ON · Swipe up to exit" else partner.fullName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (uiState.vanishMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = strings.messagesTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp)
+                    )
+                }
+
+                if (!uiState.isGroup) {
+                    IconButton(
+                        onClick = {
+                            val micOk = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (micOk) onStartVoiceCall()
+                            else voiceCallPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Call,
+                            contentDescription = "Voice Call",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val micOk = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            val camOk = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (micOk && camOk) {
+                                onStartVideoCall()
+                            } else {
+                                videoCallPermLauncher.launch(
+                                    arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                                )
+                            }
+                        },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Videocam,
+                            contentDescription = "Video Call",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { showPrefsDialog = true },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = "Preferences",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+        // Wallpaper starts strictly below the header and runs down to the very bottom behind the floating composer
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(threadBgBrush)
+                .nestedScroll(vanishNestedScroll)
+        ) {
+            if (uiState.isLoading && uiState.messages.isEmpty()) {
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .consumeWindowInsets(WindowInsets.navigationBars)
+                        .imePadding(),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 74.dp, start = 14.dp, end = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 val partner = uiState.partner
                 if (!uiState.isGroup && partner != null) {
                     item(key = "chat_partner_intro") {
@@ -475,12 +611,12 @@ fun ChatThreadScreen(
                                 text = partner.fullName.ifBlank { partner.username },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = topBarContentTint
+                                color = wallContentTint
                             )
                             Text(
                                 text = "@${partner.username}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = topBarSubTint
+                                color = wallSubTint
                             )
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -493,7 +629,7 @@ fun ChatThreadScreen(
                                     text = "View profile",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = topBarContentTint,
+                                    color = wallContentTint,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                                 )
                             }
@@ -656,125 +792,12 @@ fun ChatThreadScreen(
                                         if (isMine && msg.seen && msg == uiState.messages.lastOrNull()) "Seen" else null
                                     ).joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = topBarSubTint
+                                    color = wallSubTint
                                 )
                             }
                         }
                     }
                 }
-        }
-
-        // Floating translucent Top Bar overlaid on full-bleed wallpaper
-        Surface(
-            color = if (hasWallpaperTheme) Color.Black.copy(alpha = 0.30f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-        ) {
-            TopAppBar(
-                title = {
-                    val partner = uiState.partner
-                    if (partner != null) {
-                        Row(
-                            modifier = Modifier.clickable {
-                                if (!uiState.isGroup) onPartnerClick(partner.username)
-                            },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            UserAvatar(
-                                imageUrl = resolveUrl(partner.avatarUrl),
-                                fallbackName = partner.fullName,
-                                size = 34.dp
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = uiState.nickname.ifBlank { partner.username },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = topBarContentTint,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    VerifiedBadge(partner.isVerified, partner.verifiedTier, size = 13.dp)
-                                }
-                                Text(
-                                    text = if (uiState.vanishMode) "Vanish Mode ON · Swipe up to exit" else partner.fullName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (uiState.vanishMode) MaterialTheme.colorScheme.primary else topBarSubTint,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    } else {
-                        Text(strings.messagesTitle, fontWeight = FontWeight.Bold, color = topBarContentTint)
-                    }
-                },
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = topBarContentTint
-                        )
-                    }
-                },
-                actions = {
-                    if (!uiState.isGroup) {
-                        IconButton(onClick = {
-                            val micOk = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.RECORD_AUDIO
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (micOk) onStartVoiceCall()
-                            else voiceCallPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Call,
-                                contentDescription = "Voice Call",
-                                tint = topBarContentTint
-                            )
-                        }
-                        IconButton(onClick = {
-                            val micOk = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.RECORD_AUDIO
-                            ) == PackageManager.PERMISSION_GRANTED
-                            val camOk = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.CAMERA
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (micOk && camOk) {
-                                onStartVideoCall()
-                            } else {
-                                videoCallPermLauncher.launch(
-                                    arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-                                )
-                            }
-                        }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Videocam,
-                                contentDescription = "Video Call",
-                                tint = topBarContentTint
-                            )
-                        }
-                        IconButton(onClick = { showPrefsDialog = true }) {
-                            Icon(
-                                Icons.Default.MoreVert,
-                                contentDescription = "Preferences",
-                                tint = topBarContentTint
-                            )
-                        }
-                    }
-                }
-            )
         }
 
         // Bottom floating message composer bar pinned at bottom and lifts directly onto keyboard
@@ -1047,6 +1070,7 @@ fun ChatThreadScreen(
                     }
                 }
             }
+        }
         }
     }
 }
