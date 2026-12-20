@@ -3,17 +3,12 @@ package com.picxora.app.ui.components
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.SurfaceTexture
-import android.hardware.camera2.CameraCaptureSession
-import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraDevice
-import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.media.ToneGenerator
-import android.view.Surface
-import android.view.TextureView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -23,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Videocam
@@ -38,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -45,7 +42,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.picxora.app.data.model.CallSessionDto
+import com.picxora.app.media.WebRtcCallManager
 import kotlinx.coroutines.delay
+import org.webrtc.EglBase
+import org.webrtc.RendererCommon
+import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoTrack
 
 @Composable
 fun CallOverlayDialog(
@@ -57,16 +59,62 @@ fun CallOverlayDialog(
     onEnd: (CallSessionDto) -> Unit
 ) {
     val context = LocalContext.current
-    val isIncoming = call.calleeId == currentUserId && call.status == "ringing"
+    val isCaller = call.callerId == currentUserId
+    val isIncoming = !isCaller && call.status == "ringing"
     val isVideoCall = call.callType == "video"
-    val partnerName = if (call.callerId == currentUserId) call.calleeName else call.callerName
-    val partnerAvatar = if (call.callerId == currentUserId) call.calleeAvatar else call.callerAvatar
+    val partnerName = if (isCaller) call.calleeName else call.callerName
+    val partnerAvatar = if (isCaller) call.calleeAvatar else call.callerAvatar
 
     var isMuted by remember(call.id) { mutableStateOf(false) }
     var isSpeaker by remember(call.id) { mutableStateOf(isVideoCall) }
     var isCameraOff by remember(call.id) { mutableStateOf(false) }
     var useFrontCamera by remember(call.id) { mutableStateOf(true) }
     var elapsedSeconds by remember(call.id, call.status) { mutableIntStateOf(0) }
+
+    val acceptPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val micOk = grants[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (micOk) {
+            onAccept(call)
+        }
+    }
+
+    val shouldRunWebRtc = isCaller || call.status == "connected"
+    val webRtcManager = remember(call.id, shouldRunWebRtc) {
+        if (shouldRunWebRtc) {
+            WebRtcCallManager(
+                context = context,
+                callId = call.id,
+                myUid = currentUserId,
+                isCaller = isCaller,
+                isVideoCall = isVideoCall,
+                onRemoteEnded = { onEnd(call) }
+            )
+        } else {
+            null
+        }
+    }
+
+    DisposableEffect(webRtcManager) {
+        webRtcManager?.start()
+        onDispose {
+            webRtcManager?.release()
+        }
+    }
+
+    val localTrack by (webRtcManager?.localVideoTrack?.collectAsState() ?: remember { mutableStateOf(null) })
+    val remoteTrack by (webRtcManager?.remoteVideoTrack?.collectAsState() ?: remember { mutableStateOf(null) })
+    val iceState by (webRtcManager?.iceState?.collectAsState() ?: remember { mutableStateOf("CONNECTING") })
+
+    LaunchedEffect(webRtcManager, isMuted) {
+        webRtcManager?.setMicMuted(isMuted)
+    }
+
+    LaunchedEffect(webRtcManager, isCameraOff) {
+        webRtcManager?.setCameraEnabled(!isCameraOff)
+    }
 
     LaunchedEffect(call.id, call.status, call.answeredAtMillis) {
         if (call.status == "connected") {
@@ -135,9 +183,7 @@ fun CallOverlayDialog(
         }
     }
 
-    val hasCameraPermission = remember(context) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-    }
+    val activeRemoteVideo = isVideoCall && remoteTrack != null && webRtcManager != null
 
     Dialog(
         onDismissRequest = {},
@@ -157,71 +203,139 @@ fun CallOverlayDialog(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            if (isVideoCall && !isCameraOff && hasCameraPermission) {
-                Box(
+            // Fullscreen remote video stream when peer video arrives
+            if (activeRemoteVideo && remoteTrack != null && webRtcManager != null) {
+                WebRtcVideoSurface(
+                    track = remoteTrack!!,
+                    eglContext = webRtcManager.eglContext,
+                    isMirror = false,
+                    isOverlayOnTop = false,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                // Center avatar & status while waiting or during audio-only call
+                Column(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 24.dp, end = 16.dp)
-                        .size(width = 114.dp, height = 164.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-                        .background(Color.Black)
+                        .align(Alignment.Center)
+                        .padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    SelfCameraPreview(useFrontCamera = useFrontCamera)
+                    UserAvatar(
+                        imageUrl = resolveUrl(partnerAvatar),
+                        fallbackName = partnerName,
+                        size = 112.dp,
+                        showRing = true
+                    )
+                    Text(
+                        text = partnerName.ifBlank { "Picxora User" },
+                        color = Color.White,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    val waitingLabel = when {
+                        isIncoming -> if (isVideoCall) "Incoming video call..." else "Incoming voice call..."
+                        call.status == "ringing" -> "Ringing..."
+                        call.status == "connected" && isVideoCall -> "Connecting video (${iceState.lowercase()})..."
+                        call.status == "connected" -> "%02d:%02d".format(elapsedSeconds / 60, elapsedSeconds % 60)
+                        else -> call.status.replaceFirstChar { it.uppercase() }
+                    }
+                    Text(
+                        text = waitingLabel,
+                        color = Color.White.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
                 }
             }
 
+            // Top-left header info (positioned cleanly clear of top-right self-view PiP)
             Column(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = if (isVideoCall) 84.dp else 110.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .align(Alignment.TopStart)
+                    .padding(start = 16.dp, top = 16.dp, end = 140.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color.White.copy(alpha = 0.12f)
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.Black.copy(alpha = 0.45f)
                 ) {
                     Text(
-                        text = if (isVideoCall) "Picxora Video Call" else "Picxora Voice Call",
+                        text = if (isVideoCall) "Picxora Video" else "Picxora Voice",
                         color = Color.White,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                     )
                 }
 
-                UserAvatar(
-                    imageUrl = resolveUrl(partnerAvatar),
-                    fallbackName = partnerName,
-                    size = 112.dp,
-                    showRing = true
-                )
-
-                Text(
-                    text = partnerName.ifBlank { "Picxora User" },
-                    color = Color.White,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                val statusText = when {
-                    isIncoming -> if (isVideoCall) "Incoming video call..." else "Incoming voice call..."
-                    call.status == "ringing" -> "Ringing..."
-                    call.status == "connected" -> "%02d:%02d".format(elapsedSeconds / 60, elapsedSeconds % 60)
-                    else -> call.status.replaceFirstChar { it.uppercase() }
+                if (activeRemoteVideo) {
+                    Text(
+                        text = partnerName.ifBlank { "Picxora User" },
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "%02d:%02d".format(elapsedSeconds / 60, elapsedSeconds % 60),
+                        color = Color.White.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.labelMedium
+                    )
                 }
-                Text(
-                    text = statusText,
-                    color = Color.White.copy(alpha = 0.78f),
-                    style = MaterialTheme.typography.bodyLarge
-                )
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF065F46).copy(alpha = 0.72f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.GraphicEq,
+                            contentDescription = null,
+                            tint = Color(0xFF6EE7B7),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Noise Cancel ON",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
 
+            // Top-right local camera PiP rendered on top of remote video via setZOrderMediaOverlay(true)
+            if (isVideoCall && !isCameraOff && localTrack != null && webRtcManager != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 16.dp, end = 14.dp)
+                        .size(width = 108.dp, height = 156.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.5.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        .background(Color.Black)
+                ) {
+                    WebRtcVideoSurface(
+                        track = localTrack!!,
+                        eglContext = webRtcManager.eglContext,
+                        isMirror = useFrontCamera,
+                        isOverlayOnTop = true,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            // Bottom call controls bar
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 34.dp),
+                    .padding(horizontal = 18.dp, vertical = 28.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -236,7 +350,18 @@ fun CallOverlayDialog(
                         icon = Icons.Default.Call,
                         label = "Accept",
                         containerColor = Color(0xFF22C55E),
-                        onClick = { onAccept(call) }
+                        onClick = {
+                            val needed = if (isVideoCall) {
+                                arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                            } else {
+                                arrayOf(Manifest.permission.RECORD_AUDIO)
+                            }
+                            val allGranted = needed.all { perm ->
+                                ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+                            }
+                            if (allGranted) onAccept(call)
+                            else acceptPermLauncher.launch(needed)
+                        }
                     )
                 } else {
                     CallCircleAction(
@@ -265,7 +390,10 @@ fun CallOverlayDialog(
                             icon = Icons.Default.Cameraswitch,
                             label = "Flip",
                             containerColor = Color.White.copy(alpha = 0.16f),
-                            onClick = { useFrontCamera = !useFrontCamera }
+                            onClick = {
+                                useFrontCamera = !useFrontCamera
+                                webRtcManager?.flipCamera()
+                            }
                         )
                     }
                     CallCircleAction(
@@ -296,10 +424,10 @@ private fun CallCircleAction(
                 contentColor = iconTint
             ),
             modifier = Modifier
-                .size(56.dp)
+                .size(54.dp)
                 .clip(CircleShape)
         ) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(26.dp))
+            Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
         }
         Text(
             text = label,
@@ -310,86 +438,47 @@ private fun CallCircleAction(
 }
 
 @Composable
-private fun SelfCameraPreview(useFrontCamera: Boolean) {
-    val context = LocalContext.current
-    var cameraDevice by remember { mutableStateOf<CameraDevice?>(null) }
-    var captureSession by remember { mutableStateOf<CameraCaptureSession?>(null) }
+private fun WebRtcVideoSurface(
+    track: VideoTrack,
+    eglContext: EglBase.Context,
+    isMirror: Boolean,
+    isOverlayOnTop: Boolean,
+    modifier: Modifier = Modifier
+) {
+    var rendererRef by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
+    val currentTrack by rememberUpdatedState(track)
 
-    DisposableEffect(useFrontCamera) {
+    DisposableEffect(track, rendererRef) {
+        val renderer = rendererRef
+        if (renderer != null) {
+            runCatching { track.addSink(renderer) }
+        }
         onDispose {
-            runCatching { captureSession?.close() }
-            runCatching { cameraDevice?.close() }
-            captureSession = null
-            cameraDevice = null
+            if (renderer != null) {
+                runCatching { track.removeSink(renderer) }
+            }
         }
     }
 
-    key(useFrontCamera) {
-        AndroidView(
-            factory = { ctx ->
-                TextureView(ctx).apply {
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                            openPreviewCamera(ctx, st, useFrontCamera, { dev -> cameraDevice = dev }, { sess -> captureSession = sess })
-                        }
-                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
-                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                            runCatching { captureSession?.close() }
-                            runCatching { cameraDevice?.close() }
-                            return true
-                        }
-                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
-    }
-}
-
-@Suppress("MissingPermission")
-private fun openPreviewCamera(
-    context: Context,
-    surfaceTexture: SurfaceTexture,
-    front: Boolean,
-    onDevice: (CameraDevice) -> Unit,
-    onSession: (CameraCaptureSession) -> Unit
-) {
-    runCatching {
-        val mgr = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
-        val desiredLens = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
-        val camId = mgr.cameraIdList.firstOrNull { id ->
-            mgr.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) == desiredLens
-        } ?: mgr.cameraIdList.firstOrNull() ?: return
-        mgr.openCamera(camId, object : CameraDevice.StateCallback() {
-            override fun onOpened(camera: CameraDevice) {
-                onDevice(camera)
-                runCatching {
-                    surfaceTexture.setDefaultBufferSize(720, 1280)
-                    val previewSurface = Surface(surfaceTexture)
-                    val req = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-                        addTarget(previewSurface)
-                    }
-                    @Suppress("DEPRECATION")
-                    camera.createCaptureSession(
-                        listOf(previewSurface),
-                        object : CameraCaptureSession.StateCallback() {
-                            override fun onConfigured(session: CameraCaptureSession) {
-                                onSession(session)
-                                runCatching { session.setRepeatingRequest(req.build(), null, null) }
-                            }
-                            override fun onConfigureFailed(session: CameraCaptureSession) = Unit
-                        },
-                        null
-                    )
-                }
+    AndroidView(
+        factory = { ctx ->
+            SurfaceViewRenderer(ctx).apply {
+                init(eglContext, null)
+                setEnableHardwareScaler(true)
+                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+                setZOrderMediaOverlay(isOverlayOnTop)
+                setMirror(isMirror)
+                rendererRef = this
             }
-            override fun onDisconnected(camera: CameraDevice) {
-                runCatching { camera.close() }
-            }
-            override fun onError(camera: CameraDevice, error: Int) {
-                runCatching { camera.close() }
-            }
-        }, null)
-    }
+        },
+        update = { view ->
+            view.setMirror(isMirror)
+            view.setZOrderMediaOverlay(isOverlayOnTop)
+        },
+        onRelease = { view ->
+            runCatching { currentTrack.removeSink(view) }
+            runCatching { view.release() }
+        },
+        modifier = modifier
+    )
 }
