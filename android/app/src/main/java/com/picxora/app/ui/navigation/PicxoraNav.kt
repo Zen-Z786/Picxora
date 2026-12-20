@@ -383,6 +383,15 @@ fun PicxoraMainShell(
                     onRefreshWithScope = { sc -> feedViewModel.loadReels(sc) },
                     isScreenActive = currentRoute == Routes.REELS,
                     onRecordShare = feedViewModel::recordShare,
+                    onHashtagClick = { tag ->
+                        exploreViewModel.updateQuery(tag)
+                        navigateBottomTab(Routes.EXPLORE)
+                    },
+                    onUseAudio = { title, artist, url ->
+                        createPostViewModel.clearDraftSession(StudioMode.REEL)
+                        createPostViewModel.setMusic(title, artist, url)
+                        navController.navigate(Routes.create(isReel = true))
+                    },
                     onShareClick = { post ->
                         val target = exploreState.users.firstOrNull { it.id != currentUser.id }
                         if (target != null) {

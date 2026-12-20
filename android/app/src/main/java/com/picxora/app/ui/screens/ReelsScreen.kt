@@ -7,26 +7,35 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Share
@@ -44,11 +53,19 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.picxora.app.R
 import com.picxora.app.data.local.ImageCompressor
@@ -63,6 +80,7 @@ import com.picxora.app.ui.components.VerifiedBadge
 import com.picxora.app.ui.theme.InstaPink
 import com.picxora.app.viewmodel.FeedUiState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -82,14 +100,20 @@ fun ReelsScreen(
     onRefreshWithScope: (String) -> Unit = { onRefresh() },
     onShareClick: ((PostDto) -> Unit)? = null,
     isScreenActive: Boolean = true,
-    onRecordShare: (PostDto) -> Unit = {}
+    onRecordShare: (PostDto) -> Unit = {},
+    onHashtagClick: (String) -> Unit = {},
+    onUseAudio: (title: String, artist: String, url: String) -> Unit = { _, _, _ -> }
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
     val reels = uiState.reelsPosts
+    val pagerState = rememberPagerState(pageCount = { reels.size })
     var reelsScope by remember { mutableStateOf("discover") }
     var optionsTargetPost by remember { mutableStateOf<PostDto?>(null) }
+    var captionTargetPost by remember { mutableStateOf<PostDto?>(null) }
+    var audioTargetPost by remember { mutableStateOf<PostDto?>(null) }
 
     LaunchedEffect(reelsScope) {
         onRefreshWithScope(reelsScope)
@@ -209,6 +233,320 @@ fun ReelsScreen(
         )
     }
 
+    captionTargetPost?.let { target ->
+        ModalBottomSheet(
+            onDismissRequest = { captionTargetPost = null },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            val songTitle = target.musicTitle.ifBlank { "Original audio" }
+            val songArtist = target.musicArtist.ifBlank { "@${target.author.username}" }
+            val relTime = formatRelativeTime(target.createdAt, strings)
+            val linkColor = MaterialTheme.colorScheme.primary
+            val tagRegex = Regex("(#\\w+|@[a-zA-Z0-9_.]+)")
+            val annotatedCaption = remember(target.id, target.caption, linkColor) {
+                buildAnnotatedString {
+                    var lastIndex = 0
+                    for (match in tagRegex.findAll(target.caption)) {
+                        if (match.range.first > lastIndex) {
+                            append(target.caption.substring(lastIndex, match.range.first))
+                        }
+                        val token = match.value
+                        withLink(
+                            LinkAnnotation.Clickable(tag = token) {
+                                captionTargetPost = null
+                                if (token.startsWith("@")) {
+                                    onAuthorClick(token.removePrefix("@"))
+                                } else {
+                                    onHashtagClick(token)
+                                }
+                            }
+                        ) {
+                            withStyle(SpanStyle(color = linkColor, fontWeight = FontWeight.SemiBold)) {
+                                append(token)
+                            }
+                        }
+                        lastIndex = match.range.last + 1
+                    }
+                    if (lastIndex < target.caption.length) {
+                        append(target.caption.substring(lastIndex))
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                captionTargetPost = null
+                                onAuthorClick(target.author.username)
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        UserAvatar(
+                            imageUrl = resolveUrl(target.author.avatarUrl),
+                            fallbackName = target.author.fullName,
+                            size = 40.dp,
+                            showRing = true
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = "@${target.author.username}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                VerifiedBadge(
+                                    isVerified = target.author.isVerified,
+                                    verifiedTier = target.author.verifiedTier,
+                                    size = 14.dp
+                                )
+                            }
+                            val metaLine = listOfNotNull(
+                                target.location.takeIf { it.isNotBlank() },
+                                relTime.takeIf { it.isNotBlank() }
+                            ).joinToString(" · ")
+                            if (metaLine.isNotBlank()) {
+                                Text(
+                                    text = metaLine,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(target.caption))
+                            Toast.makeText(context, "Caption copied", Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Caption")
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = annotatedCaption,
+                        style = MaterialTheme.typography.bodyMedium,
+                        lineHeight = 20.sp
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            captionTargetPost = null
+                            audioTargetPost = target
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FourColorAudioSquare(size = 24.dp)
+                        Text(
+                            text = "$songTitle · $songArtist",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    audioTargetPost?.let { audioPost ->
+        val hasNamedMusic = audioPost.musicTitle.isNotBlank()
+        val displayTitle = if (hasNamedMusic) audioPost.musicTitle else "Original audio"
+        val displayArtist = audioPost.musicArtist.ifBlank { "@${audioPost.author.username}" }
+        val matchingReels = remember(audioPost.id, reels, uiState.posts) {
+            val combined = (reels + uiState.posts).distinctBy { it.id }
+            combined.filter { item ->
+                if (hasNamedMusic) {
+                    item.musicTitle.equals(audioPost.musicTitle, ignoreCase = true) ||
+                        (audioPost.musicUrl.isNotBlank() && item.musicUrl == audioPost.musicUrl)
+                } else {
+                    item.id == audioPost.id ||
+                        (item.musicTitle.isBlank() && item.author.id == audioPost.author.id && (item.isReel || item.isVideo))
+                }
+            }.ifEmpty { listOf(audioPost) }
+        }
+
+        Dialog(
+            onDismissRequest = { audioTargetPost = null },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background,
+                topBar = {
+                    TopAppBar(
+                        title = { Text("Audio", fontWeight = FontWeight.Bold) },
+                        navigationIcon = {
+                            IconButton(onClick = { audioTargetPost = null }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            }
+                        }
+                    )
+                }
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        FourColorAudioSquare(size = 74.dp, cornerRadius = 14.dp)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = displayTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = displayArtist,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                modifier = Modifier.clickable {
+                                    audioTargetPost = null
+                                    onAuthorClick(audioPost.author.username)
+                                }
+                            )
+                            Text(
+                                text = "${matchingReels.size} ${if (matchingReels.size == 1) "Reel" else "Reels"}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        PicxoraGradientButton(
+                            text = "Use Audio",
+                            onClick = {
+                                val chosenTitle = audioPost.musicTitle.ifBlank { "Original audio · @${audioPost.author.username}" }
+                                val chosenArtist = audioPost.musicArtist.ifBlank { audioPost.author.username }
+                                audioTargetPost = null
+                                onUseAudio(chosenTitle, chosenArtist, audioPost.musicUrl)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(top = 12.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                    )
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        items(matchingReels, key = { it.id }) { reelItem ->
+                            val thumb = reelItem.gridThumbUrl.ifBlank { reelItem.imageUrl }
+                            Box(
+                                modifier = Modifier
+                                    .aspectRatio(0.66f)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable {
+                                        val idx = reels.indexOfFirst { it.id == reelItem.id }
+                                        audioTargetPost = null
+                                        if (idx >= 0) {
+                                            coroutineScope.launch {
+                                                pagerState.scrollToPage(idx)
+                                            }
+                                        }
+                                    }
+                            ) {
+                                AsyncImage(
+                                    model = ImageCompressor.toCoilModel(resolveUrl(thumb)),
+                                    contentDescription = reelItem.caption,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .align(Alignment.BottomStart)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
+                                            )
+                                        )
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PlayArrow,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = "@${reelItem.author.username}",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -276,7 +614,6 @@ fun ReelsScreen(
             }
 
             else -> {
-                val pagerState = rememberPagerState(pageCount = { reels.size })
                 VerticalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
@@ -489,30 +826,42 @@ fun ReelsScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
+
+                            FourColorAudioSquare(
+                                size = 28.dp,
+                                cornerRadius = 7.dp,
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { audioTargetPost = post }
+                            )
                         }
 
-                        // Bottom-left creator & caption info
+                        // Bottom-left creator, song ticker, and collapsed 1-line expandable caption
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(start = 16.dp, end = 80.dp, bottom = 24.dp),
+                                .padding(start = 16.dp, end = 80.dp, bottom = 22.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.clickable { onAuthorClick(post.author.username) }
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 UserAvatar(
                                     imageUrl = resolveUrl(post.author.avatarUrl),
                                     fallbackName = post.author.fullName,
                                     size = 38.dp,
-                                    showRing = true
+                                    showRing = true,
+                                    modifier = Modifier.clickable { onAuthorClick(post.author.username) }
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Column {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.clickable { onAuthorClick(post.author.username) }
                                     ) {
                                         Text(
                                             text = "@${post.author.username}",
@@ -526,53 +875,53 @@ fun ReelsScreen(
                                             size = 13.dp
                                         )
                                     }
-                                    if (post.location.isNotBlank()) {
+                                    val songLine = if (post.musicTitle.isNotBlank()) {
+                                        "${post.musicTitle} · ${post.musicArtist}".trim(' ', '·')
+                                    } else {
+                                        "Original audio · @${post.author.username}"
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.clickable { audioTargetPost = post }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MusicNote,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.92f),
+                                            modifier = Modifier.size(13.dp)
+                                        )
                                         Text(
-                                            text = post.location,
-                                            color = Color.White.copy(alpha = 0.8f),
-                                            style = MaterialTheme.typography.labelSmall
+                                            text = songLine,
+                                            color = Color.White.copy(alpha = 0.92f),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
                             }
 
                             if (post.caption.isNotBlank()) {
-                                Text(
-                                    text = post.caption,
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            if (post.musicTitle.isNotBlank()) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier.clickable { captionTargetPost = post }
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.MusicNote,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
+                                    Text(
+                                        text = post.caption.replace('\n', ' '),
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Text(
-                                        text = "${post.musicTitle} · ${post.musicArtist}".trim(' ', '·'),
-                                        color = Color.White.copy(alpha = 0.9f),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1
+                                        text = " ...more",
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
-                            }
-
-                            val relTime = formatRelativeTime(post.createdAt, strings)
-                            if (relTime.isNotBlank()) {
-                                Text(
-                                    text = relTime,
-                                    color = Color.White.copy(alpha = 0.7f),
-                                    style = MaterialTheme.typography.labelSmall
-                                )
                             }
                         }
                     }
@@ -625,6 +974,45 @@ fun ReelsScreen(
                     tint = Color.White
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun FourColorAudioSquare(
+    size: Dp,
+    cornerRadius: Dp = 7.dp,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(cornerRadius),
+        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.92f)),
+        color = Color.Transparent,
+        modifier = modifier.size(size)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(cornerRadius))
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(0xFF833AB4)))
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(0xFFE1306C)))
+                }
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(0xFFF59E0B)))
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(0xFF0095F6)))
+                }
+            }
+            Icon(
+                imageVector = Icons.Default.MusicNote,
+                contentDescription = "Audio",
+                tint = Color.White,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(size * 0.56f)
+            )
         }
     }
 }
