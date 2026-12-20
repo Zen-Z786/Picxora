@@ -1,6 +1,7 @@
 package com.picxora.app
 
 import android.app.Application
+import android.content.Intent
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.picxora.app.data.local.BackendMode
@@ -9,6 +10,7 @@ import com.picxora.app.data.remote.RetrofitClient
 import com.picxora.app.data.repository.FirebasePicxoraRepository
 import com.picxora.app.data.repository.PicxoraRepository
 import com.picxora.app.data.repository.RemotePicxoraRepository
+import com.picxora.app.media.CallForegroundService
 import com.picxora.app.media.CallNotificationHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,12 +46,23 @@ class PicxoraApp : Application() {
                     CallNotificationHelper.cancelIncomingCallNotification(this@PicxoraApp)
                     return@collectLatest
                 }
+                var hadActiveCall = false
                 firebaseRepo.observeActiveCall().collectLatest { call ->
                     val myUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty().ifBlank { me.id }
-                    if (call != null && call.calleeId == myUid && call.status == "ringing") {
-                        CallNotificationHelper.showIncomingCallNotification(this@PicxoraApp, call)
+                    if (call == null) {
+                        CallNotificationHelper.cancelAllCallNotifications(this@PicxoraApp)
+                        CallForegroundService.stop(this@PicxoraApp)
+                        if (hadActiveCall) {
+                            hadActiveCall = false
+                            sendBroadcast(Intent(CallForegroundService.ACTION_CALL_ENDED_BROADCAST).setPackage(packageName))
+                        }
                     } else {
-                        CallNotificationHelper.cancelIncomingCallNotification(this@PicxoraApp)
+                        hadActiveCall = true
+                        if (call.calleeId == myUid && call.status == "ringing") {
+                            CallNotificationHelper.showIncomingCallNotification(this@PicxoraApp, call)
+                        } else {
+                            CallNotificationHelper.cancelIncomingCallNotification(this@PicxoraApp)
+                        }
                     }
                 }
             }

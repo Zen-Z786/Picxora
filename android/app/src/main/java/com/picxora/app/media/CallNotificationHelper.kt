@@ -162,6 +162,16 @@ object CallNotificationHelper {
         nm.cancel(INCOMING_NOTIF_ID)
     }
 
+    fun cancelOngoingCallNotification(context: Context) {
+        val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(ONGOING_NOTIF_ID)
+    }
+
+    fun cancelAllCallNotifications(context: Context) {
+        cancelIncomingCallNotification(context)
+        cancelOngoingCallNotification(context)
+    }
+
     @Synchronized
     fun startIncomingRingtone(context: Context) {
         val appCtx = context.applicationContext
@@ -223,7 +233,9 @@ class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == CallNotificationHelper.ACTION_DISCONNECT_INCOMING) {
             val callId = intent.getStringExtra(CallNotificationHelper.EXTRA_CALL_ID).orEmpty()
-            CallNotificationHelper.cancelIncomingCallNotification(context)
+            CallNotificationHelper.cancelAllCallNotifications(context)
+            CallForegroundService.stop(context)
+            context.sendBroadcast(Intent(CallForegroundService.ACTION_CALL_ENDED_BROADCAST).setPackage(context.packageName))
             if (callId.isNotBlank() && FirebaseApp.getApps(context).isNotEmpty()) {
                 val pending = goAsync()
                 FirebaseFirestore.getInstance()

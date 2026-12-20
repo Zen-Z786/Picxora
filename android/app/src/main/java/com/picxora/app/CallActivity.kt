@@ -35,6 +35,8 @@ import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -55,7 +57,7 @@ import java.util.concurrent.ConcurrentHashMap
 class CallActivity : ComponentActivity() {
 
     companion object {
-        private const val WORKER_CALL_BASE = "https://picxora-admin-panel.dangerking0d.workers.dev/call"
+        private const val LOCAL_CALL_BASE = "https://picxora.local/call"
 
         const val EXTRA_CALL_ID = "extra_call_id"
         const val EXTRA_IS_CALLER = "extra_is_caller"
@@ -322,7 +324,21 @@ class CallActivity : ComponentActivity() {
             settings.cacheMode = WebSettings.LOAD_NO_CACHE
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val uri = request?.url ?: return super.shouldInterceptRequest(view, request)
+                    if (uri.scheme == "https" && uri.host == "picxora.local" && uri.path == "/call") {
+                        return runCatching {
+                            val stream = assets.open("call.html")
+                            WebResourceResponse("text/html", "UTF-8", stream)
+                        }.getOrNull()
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+            }
             webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest) {
                     mainHandler.post {
@@ -335,7 +351,7 @@ class CallActivity : ComponentActivity() {
         webView = wv
         setContentView(wv)
 
-        val callUri = Uri.parse(WORKER_CALL_BASE).buildUpon()
+        val callUri = Uri.parse(LOCAL_CALL_BASE).buildUpon()
             .appendQueryParameter("callId", callId)
             .appendQueryParameter("isCaller", if (isCaller) "1" else "0")
             .appendQueryParameter("isVideo", if (isVideo) "1" else "0")
@@ -592,17 +608,12 @@ class CallActivity : ComponentActivity() {
     private fun endAndClose(updateRemote: Boolean) {
         if (callEnded) return
         callEnded = true
+        callDocReg?.remove()
+        candidatesReg?.remove()
         stopOutgoingRingback()
         stopProjectionCapture(notifyJs = false)
-        CallNotificationHelper.cancelIncomingCallNotification(this)
+        CallNotificationHelper.cancelAllCallNotifications(this)
         CallForegroundService.stop(this)
-
-        if (updateRemote && callId.isNotBlank() && FirebaseApp.getApps(this).isNotEmpty()) {
-            FirebaseFirestore.getInstance()
-                .collection("calls")
-                .document(callId)
-                .update("status", "ended")
-        }
 
         mainHandler.post {
             runCatching {
@@ -613,11 +624,32 @@ class CallActivity : ComponentActivity() {
                 }
                 webView = null
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                finishAndRemoveTask()
-            } else {
-                finish()
+        }
+
+        val finishTask = Runnable {
+            mainHandler.post {
+                if (!isFinishing && !isDestroyed) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        finishAndRemoveTask()
+                    } else {
+                        finish()
+                    }
+                }
             }
+        }
+
+        if (updateRemote && callId.isNotBlank() && FirebaseApp.getApps(this).isNotEmpty()) {
+            mainHandler.postDelayed(finishTask, 1200L)
+            FirebaseFirestore.getInstance()
+                .collection("calls")
+                .document(callId)
+                .update("status", "ended")
+                .addOnCompleteListener {
+                    mainHandler.removeCallbacks(finishTask)
+                    finishTask.run()
+                }
+        } else {
+            finishTask.run()
         }
     }
 

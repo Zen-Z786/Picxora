@@ -9,11 +9,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.picxora.app.CallActivity
 import com.picxora.app.R
 
@@ -72,6 +75,8 @@ class CallForegroundService : Service() {
     private var isVideo: Boolean = false
     private var isCaller: Boolean = false
     private var startedAtMs: Long = 0L
+    private var callDocReg: ListenerRegistration? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -79,12 +84,19 @@ class CallForegroundService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 activeCallId = intent.getStringExtra(EXTRA_CALL_ID).orEmpty()
+                if (activeCallId.isNotBlank()) {
+                    getSharedPreferences("picxora_call_svc", MODE_PRIVATE)
+                        .edit()
+                        .putString("active_call_id", activeCallId)
+                        .apply()
+                }
                 partnerName = intent.getStringExtra(EXTRA_PARTNER_NAME).orEmpty().ifBlank { "Picxora User" }
                 partnerAvatar = intent.getStringExtra(EXTRA_PARTNER_AVATAR).orEmpty()
                 isVideo = intent.getBooleanExtra(EXTRA_IS_VIDEO, false)
                 isCaller = intent.getBooleanExtra(EXTRA_IS_CALLER, false)
                 if (startedAtMs == 0L) startedAtMs = System.currentTimeMillis()
                 promoteToForeground(includeProjection = false)
+                attachFirestoreMonitor(activeCallId)
             }
 
             ACTION_UPGRADE_PROJECTION -> {
@@ -96,25 +108,72 @@ class CallForegroundService : Service() {
             }
 
             ACTION_DISCONNECT -> {
-                val idToEnd = intent.getStringExtra(EXTRA_CALL_ID).orEmpty().ifBlank { activeCallId }
+                val savedId = getSharedPreferences("picxora_call_svc", MODE_PRIVATE)
+                    .getString("active_call_id", "")
+                    .orEmpty()
+                val idToEnd = intent.getStringExtra(EXTRA_CALL_ID).orEmpty()
+                    .ifBlank { activeCallId }
+                    .ifBlank { savedId }
+                callDocReg?.remove()
+                callDocReg = null
+                sendBroadcast(Intent(ACTION_CALL_ENDED_BROADCAST).setPackage(packageName))
+                CallNotificationHelper.cancelAllCallNotifications(this)
+                stopForegroundCompat()
                 if (idToEnd.isNotBlank() && FirebaseApp.getApps(this).isNotEmpty()) {
+                    mainHandler.postDelayed({ stopSelf() }, 2500L)
                     FirebaseFirestore.getInstance()
                         .collection("calls")
                         .document(idToEnd)
                         .update("status", "ended")
+                        .addOnCompleteListener {
+                            stopSelf()
+                        }
+                } else {
+                    stopSelf()
                 }
-                sendBroadcast(Intent(ACTION_CALL_ENDED_BROADCAST).setPackage(packageName))
-                CallNotificationHelper.cancelIncomingCallNotification(this)
-                stopForegroundCompat()
-                stopSelf()
             }
 
             ACTION_STOP -> {
-                stopForegroundCompat()
-                stopSelf()
+                shutdownServiceCleanly(broadcastEnd = false)
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun attachFirestoreMonitor(callId: String) {
+        callDocReg?.remove()
+        callDocReg = null
+        if (callId.isBlank() || FirebaseApp.getApps(this).isEmpty()) return
+        callDocReg = FirebaseFirestore.getInstance()
+            .collection("calls")
+            .document(callId)
+            .addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                val status = snap.getString("status").orEmpty()
+                if (!snap.exists() || status == "ended" || status == "declined") {
+                    shutdownServiceCleanly(broadcastEnd = true)
+                }
+            }
+    }
+
+    private fun shutdownServiceCleanly(broadcastEnd: Boolean) {
+        callDocReg?.remove()
+        callDocReg = null
+        if (broadcastEnd) {
+            sendBroadcast(Intent(ACTION_CALL_ENDED_BROADCAST).setPackage(packageName))
+        }
+        CallNotificationHelper.cancelAllCallNotifications(this)
+        stopForegroundCompat()
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        callDocReg?.remove()
+        callDocReg = null
+        mainHandler.removeCallbacksAndMessages(null)
+        CallNotificationHelper.cancelOngoingCallNotification(this)
+        stopForegroundCompat()
+        super.onDestroy()
     }
 
     private fun promoteToForeground(includeProjection: Boolean) {
