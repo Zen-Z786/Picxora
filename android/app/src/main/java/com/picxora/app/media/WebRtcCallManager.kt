@@ -8,9 +8,17 @@ import androidx.core.content.ContextCompat
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.Camera2Enumerator
@@ -34,10 +42,11 @@ import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import org.webrtc.audio.AudioDeviceModule
 import org.webrtc.audio.JavaAudioDeviceModule
+import java.util.concurrent.TimeUnit
 
 /**
- * Manages a peer-to-peer WebRTC voice/video call session with hardware + WebRTC
- * Noise Suppression and Acoustic Echo Cancellation, synchronized over Firestore `calls/{callId}`.
+ * Manages a peer-to-peer WebRTC voice/video call session with dynamic Cloudflare TURN relays
+ * and hardware + WebRTC Noise Suppression / Echo Cancellation over Firestore `calls/{callId}`.
  */
 class WebRtcCallManager(
     context: Context,
@@ -51,6 +60,8 @@ class WebRtcCallManager(
     private val eglBase: EglBase = EglBase.create()
     val eglContext: EglBase.Context get() = eglBase.eglBaseContext
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val _localVideoTrack = MutableStateFlow<VideoTrack?>(null)
     val localVideoTrack: StateFlow<VideoTrack?> = _localVideoTrack.asStateFlow()
 
@@ -59,9 +70,6 @@ class WebRtcCallManager(
 
     private val _iceState = MutableStateFlow("CONNECTING")
     val iceState: StateFlow<String> = _iceState.asStateFlow()
-
-    val isHardwareNoiseSuppressorSupported: Boolean =
-        runCatching { JavaAudioDeviceModule.isBuiltInNoiseSuppressorSupported() }.getOrDefault(false)
 
     private var peerConnectionFactory: PeerConnectionFactory? = null
     private var audioDeviceModule: AudioDeviceModule? = null
@@ -94,6 +102,67 @@ class WebRtcCallManager(
 
     fun start() {
         if (disposed) return
+        scope.launch {
+            val iceServers = fetchIceServers()
+            if (disposed) return@launch
+            startPeerConnection(iceServers)
+        }
+    }
+
+    private fun fetchIceServers(): List<PeerConnection.IceServer> {
+        val result = mutableListOf<PeerConnection.IceServer>()
+        runCatching {
+            val client = OkHttpClient.Builder()
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(4, TimeUnit.SECONDS)
+                .build()
+            val req = Request.Builder()
+                .url(TURN_CREDENTIALS_URL)
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val raw = resp.body?.string().orEmpty()
+                    if (raw.isNotBlank()) {
+                        val json = JSONObject(raw)
+                        val arr = json.optJSONArray("iceServers")
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                val item = arr.optJSONObject(i) ?: continue
+                                val urlsList = mutableListOf<String>()
+                                val urlsArr = item.optJSONArray("urls")
+                                if (urlsArr != null) {
+                                    for (u in 0 until urlsArr.length()) {
+                                        val s = urlsArr.optString(u)
+                                        if (s.isNotBlank()) urlsList.add(s)
+                                    }
+                                } else {
+                                    val single = item.optString("urls").ifBlank { item.optString("url") }
+                                    if (single.isNotBlank()) urlsList.add(single)
+                                }
+                                if (urlsList.isEmpty()) continue
+                                val builder = PeerConnection.IceServer.builder(urlsList)
+                                val uname = item.optString("username")
+                                val cred = item.optString("credential")
+                                if (uname.isNotBlank() && cred.isNotBlank()) {
+                                    builder.setUsername(uname).setPassword(cred)
+                                }
+                                result.add(builder.createIceServer())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Always include reliable public STUN endpoints as well
+        result.add(PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer())
+        result.add(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
+        result.add(PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer())
+        return result
+    }
+
+    private fun startPeerConnection(iceServers: List<PeerConnection.IceServer>) {
+        if (disposed) return
         ensureFactoryInitialized(appContext)
 
         val adm = JavaAudioDeviceModule.builder(appContext)
@@ -111,16 +180,12 @@ class WebRtcCallManager(
             .createPeerConnectionFactory()
         peerConnectionFactory = factory
 
-        val iceServers = listOf(
-            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun2.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun3.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun4.l.google.com:19302").createIceServer()
-        )
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+            iceCandidatePoolSize = 4
         }
 
         val pc = factory.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
@@ -128,6 +193,9 @@ class WebRtcCallManager(
             override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
                 if (disposed || state == null) return
                 _iceState.value = state.name
+                if (state == PeerConnection.IceConnectionState.FAILED) {
+                    runCatching { peerConnection?.restartIce() }
+                }
             }
             override fun onStandardizedIceConnectionChange(newState: PeerConnection.IceConnectionState?) {
                 if (disposed || newState == null) return
@@ -135,8 +203,13 @@ class WebRtcCallManager(
             }
             override fun onConnectionChange(newState: PeerConnection.PeerConnectionState?) {
                 if (disposed || newState == null) return
-                if (newState == PeerConnection.PeerConnectionState.CONNECTED) {
-                    _iceState.value = "CONNECTED"
+                when (newState) {
+                    PeerConnection.PeerConnectionState.CONNECTED -> _iceState.value = "CONNECTED"
+                    PeerConnection.PeerConnectionState.FAILED -> {
+                        _iceState.value = "FAILED"
+                        runCatching { peerConnection?.restartIce() }
+                    }
+                    else -> Unit
                 }
             }
             override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
@@ -147,10 +220,16 @@ class WebRtcCallManager(
             }
             override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) = Unit
             override fun onAddStream(stream: MediaStream?) {
-                if (disposed) return
-                val track = stream?.videoTracks?.firstOrNull()
-                if (track != null) {
-                    _remoteVideoTrack.value = track
+                if (disposed || stream == null) return
+                stream.audioTracks?.firstOrNull()?.let { a ->
+                    runCatching {
+                        a.setEnabled(true)
+                        a.setVolume(1.0)
+                    }
+                }
+                stream.videoTracks?.firstOrNull()?.let { v ->
+                    runCatching { v.setEnabled(true) }
+                    _remoteVideoTrack.value = v
                 }
             }
             override fun onRemoveStream(stream: MediaStream?) = Unit
@@ -158,16 +237,28 @@ class WebRtcCallManager(
             override fun onRenegotiationNeeded() = Unit
             override fun onAddTrack(receiver: RtpReceiver?, mediaStreams: Array<out MediaStream>?) {
                 if (disposed) return
-                val track = receiver?.track()
-                if (track is VideoTrack) {
-                    _remoteVideoTrack.value = track
+                when (val track = receiver?.track()) {
+                    is AudioTrack -> runCatching {
+                        track.setEnabled(true)
+                        track.setVolume(1.0)
+                    }
+                    is VideoTrack -> {
+                        runCatching { track.setEnabled(true) }
+                        _remoteVideoTrack.value = track
+                    }
                 }
             }
             override fun onTrack(transceiver: RtpTransceiver?) {
                 if (disposed) return
-                val track = transceiver?.receiver?.track()
-                if (track is VideoTrack) {
-                    _remoteVideoTrack.value = track
+                when (val track = transceiver?.receiver?.track()) {
+                    is AudioTrack -> runCatching {
+                        track.setEnabled(true)
+                        track.setVolume(1.0)
+                    }
+                    is VideoTrack -> {
+                        runCatching { track.setEnabled(true) }
+                        _remoteVideoTrack.value = track
+                    }
                 }
             }
         })
@@ -371,6 +462,7 @@ class WebRtcCallManager(
     fun release() {
         if (disposed) return
         disposed = true
+        scope.cancel()
         runCatching { callDocListener?.remove() }
         runCatching { candidatesListener?.remove() }
         callDocListener = null
@@ -397,6 +489,8 @@ class WebRtcCallManager(
     }
 
     companion object {
+        private const val TURN_CREDENTIALS_URL = "https://picxora-admin-panel.dangerking0d.workers.dev/turn-credentials"
+
         @Volatile
         private var factoryInitialized = false
 

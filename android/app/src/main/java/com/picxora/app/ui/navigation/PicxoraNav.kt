@@ -106,17 +106,6 @@ fun PicxoraMainShell(
         chatViewModel.startCallObserver()
     }
 
-    activeCall?.let { call ->
-        CallOverlayDialog(
-            call = call,
-            currentUserId = currentUser.id,
-            resolveUrl = resolveUrl,
-            onAccept = chatViewModel::answerCall,
-            onDecline = chatViewModel::declineCall,
-            onEnd = chatViewModel::endCall
-        )
-    }
-
     LaunchedEffect(feedState.statusBanner) {
         val msg = feedState.statusBanner
         if (!msg.isNullOrBlank()) {
@@ -196,6 +185,7 @@ fun PicxoraMainShell(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
@@ -767,5 +757,17 @@ fun PicxoraMainShell(
                 )
             }
         }
+    }
+
+    activeCall?.let { call ->
+        CallOverlayDialog(
+            call = call,
+            currentUserId = currentUser.id,
+            resolveUrl = resolveUrl,
+            onAccept = chatViewModel::answerCall,
+            onDecline = chatViewModel::declineCall,
+            onEnd = chatViewModel::endCall
+        )
+    }
     }
 }

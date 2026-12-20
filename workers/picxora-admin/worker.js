@@ -791,8 +791,40 @@ export default {
         ok: true,
         service: WORKER_DISPLAY_NAME,
         projectId: env?.FIREBASE_PROJECT_ID || DEFAULT_FIREBASE_PROJECT_ID,
-        bucketBound: !!env.MEDIA_BUCKET
+        bucketBound: !!env.MEDIA_BUCKET,
+        turnConfigured: !!(env?.TURN_KEY_ID && env?.TURN_KEY_SECRET)
       });
+    }
+
+    if (url.pathname === "/turn-credentials" && (request.method === "GET" || request.method === "POST")) {
+      if (!env?.TURN_KEY_ID || !env?.TURN_KEY_SECRET) {
+        return jsonResponse({
+          iceServers: [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }]
+        });
+      }
+      try {
+        const cfRes = await fetch(
+          `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.TURN_KEY_ID)}/credentials/generate-ice-servers`,
+          {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${env.TURN_KEY_SECRET}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ ttl: 86400 })
+          }
+        );
+        if (!cfRes.ok) {
+          throw new Error(`TURN API HTTP ${cfRes.status}`);
+        }
+        const data = await cfRes.json();
+        return jsonResponse(data);
+      } catch (err) {
+        return jsonResponse({
+          iceServers: [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }],
+          warning: err?.message || "fallback_stun"
+        });
+      }
     }
 
     if (url.pathname.startsWith("/api/")) {
